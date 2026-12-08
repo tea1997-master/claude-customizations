@@ -207,10 +207,17 @@ def _check_referenced_paths(source_md: Path, content: str, repo_root: Path) -> l
                 f"（アプリルートから解決できるよう '{CLAUDE_DIR_PREFIX}' 付きで記述する）"
             )
             continue
+        if raw_path.startswith("."):
+            if raw_path.startswith(CLAUDE_DIR_PREFIX):
+                pass
+            else:
+                errors.append(
+                    f"{source_md}: ../ 始まりの相対パス '{raw_path}' です"
+                    f"（サブモジュール配置で解決できないため '{CLAUDE_DIR_PREFIX}' 付きで記述する）"
+                )
+                continue
         if raw_path.startswith(CLAUDE_DIR_PREFIX):
             resolved = (repo_root / raw_path[len(CLAUDE_DIR_PREFIX) :]).resolve()
-        elif raw_path.startswith("."):
-            resolved = (source_md.parent / raw_path).resolve()
         else:
             resolved = (repo_root / raw_path).resolve()
         if not resolved.exists():
@@ -320,6 +327,20 @@ class TestValidateCustomizations(unittest.TestCase):
             skill_md.write_text(head + chr(10) + "`templates/a.md`", encoding="utf-8")
             self.assertEqual(len(validate_repo_customizations(root)), 1)
             skill_md.write_text(head + chr(10) + "`.claude/templates/a.md`", encoding="utf-8")
+            self.assertEqual(validate_repo_customizations(root), [])
+
+    def test_detects_parent_relative_path_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "scripts" / "a.py").write_text("", encoding="utf-8")
+            skill_dir = root / "skills" / "demo"
+            skill_dir.mkdir(parents=True)
+            head = "---" + chr(10) + "name: demo" + chr(10) + "description: demo" + chr(10) + "---"
+            skill_md = skill_dir / "SKILL.md"
+            skill_md.write_text(head + chr(10) + "`../../scripts/a.py`", encoding="utf-8")
+            self.assertEqual(len(validate_repo_customizations(root)), 1)
+            skill_md.write_text(head + chr(10) + "`.claude/scripts/a.py`", encoding="utf-8")
             self.assertEqual(validate_repo_customizations(root), [])
 
     def test_detects_invalid_rule_frontmatter(self) -> None:

@@ -28,16 +28,16 @@ description: >-
 1. **前提・横断規約と影響範囲の把握**
    - 対象アプリの `docs/apps/architecture.md` と `docs/apps/conventions.md`（存在する場合）、および関連する既存仕様・コードを読み込み、責務境界と共通規約を確認する。
    - 画面仕様（`screen.md`）を扱う場合は、`docs/screens/parts/` 配下の既存 `共通部品` 仕様を先に確認し、既存部品の流用または部品仕様（`part.md`）の更新を優先する。
-   - 既存仕様を変更・削除する場合は、`../../scripts/docs/find_refs.py` で対象を参照している他仕様書を検索し、影響範囲を把握する。
+   - 既存仕様を変更・削除する場合は、`.claude/scripts/docs/find_refs.py` で対象を参照している他仕様書を検索し、影響範囲を把握する。
 2. **対象テンプレートの選定・雛形生成**
-   - 変更・新規作成が必要な種別のみ選び、新規時は `../../scripts/docs/new_doc.py --type <種別> --name <kebab-case>` で雛形を生成する（配置先・1行目見出しは自動設定される）。
+   - 変更・新規作成が必要な種別のみ選び、新規時は `.claude/scripts/docs/new_doc.py --type <種別> --name <kebab-case>` で雛形を生成する（配置先・1行目見出しは自動設定される）。
 3. **仕様情報の収集（`grilling` の活用）**
    - 調査で確定できる事実を先に埋めた上で、未確定の振る舞い・権限・I/F・異常系・画面状態・受け入れ条件を `grilling` スキル（`../grilling/SKILL.md`）の形式（ラウンド制・推奨案の提示）で確認し、仕様を固める。
    - 軽微な修正や自明な箇所まで過剰に質問せず、今回の変更スコープに絞る。
 4. **仕様書の出力・整合確認**
    - 重複排除の原則に従い、入出力項目は I/F・画面側、状態遷移は `model.md`、関連リンクは `feature.md` からの片方向に統一して記載する。
    - レビュー差し戻しを防ぐため、出力前に `project.md` の環境・ステートレス制約（永続先の配置・ローカル揮発性）および `conventions.md` の UI 共通部品化・エラー応答形式・日時変換・認証境界との整合をセルフチェックする。
-   - 仕様を削除した場合は、`../../scripts/docs/find_refs.py --fail-on-found` で参照リンクの残骸がないことを確認する。
+   - 仕様を削除した場合は、`.claude/scripts/docs/find_refs.py --fail-on-found` で参照リンクの残骸がないことを確認する。
    - 個別仕様の作成・変更に伴いアプリ全体の横断方針や制約が変わった場合は該当する `docs/apps/` 資料を更新し、大きな設計変更・廃止を伴う場合は `record-adr` スキルでの記録を検討する。
 5. **スクリプト検証と即時修正**
    - 対象ディレクトリを指定して `python .claude/scripts/docs/validate_structure.py docs/` と `python .claude/scripts/docs/validate_links.py docs/` を実行する（必須見出し・1行目一致・プレースホルダ・リンク切れ・片方向リンク違反・肥大化警告を検証）。

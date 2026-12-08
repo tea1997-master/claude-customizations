@@ -29,9 +29,9 @@ description: >-
    - 調査で確定できる事実を質問しない。また、現段階で決める必要がない細部は無理に埋めず「未定義」のまま残す。
    - UI を持つアプリでは、`conventions.md` の UI/UX 方針（共通部品の配置・トークン基準・画面側の直書き禁止・Lint や依存制限等の機械的強制手段）を確認対象に含める。
 3. **資料の作成・更新**
-   - 初回は `../../scripts/docs/new_doc.py --type app` で雛形を生成し、変更が必要なファイルだけを更新する（ファイル間で同じ内容を重複記載しない）。
-   - 全体方針を変更・削除した場合は、`../../scripts/docs/find_refs.py` で既存の個別仕様書への影響を確認する。
+   - 初回は `.claude/scripts/docs/new_doc.py --type app` で雛形を生成し、変更が必要なファイルだけを更新する（ファイル間で同じ内容を重複記載しない）。
+   - 全体方針を変更・削除した場合は、`.claude/scripts/docs/find_refs.py` で既存の個別仕様書への影響を確認する。
    - 重要な設計判断・変更を伴った場合は、別途 `record-adr` スキルでの記録を検討する。
 4. **スクリプト検証と即時修正**
-   - 作成・更新した資料に構造検証（`../../scripts/docs/validate_structure.py`）とリンク検証（`../../scripts/docs/validate_links.py`）を実行する。
+   - 作成・更新した資料に構造検証（`.claude/scripts/docs/validate_structure.py`）とリンク検証（`.claude/scripts/docs/validate_links.py`）を実行する。
    - 1 件でもエラーが出た場合は、確認フェーズへ持ち越さず**その場で直ちに修正**し、両スクリプトが終了コード 0 で通過するまで再実行する。

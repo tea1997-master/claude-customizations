@@ -25,12 +25,12 @@ description: >-
 2. **不足情報の確認**
    - 決定理由や見送った代替案が不明確な場合のみユーザーへ確認する（複数の論点が絡む大きな方針転換の場合のみ `grilling` スキルの形式を活用する）。
 3. **ADR の作成とリンク整理**
-   - `../../scripts/docs/new_doc.py --type adr --name <kebab-case> --title "<タイトル>"` で雛形を生成して記述する。
+   - `.claude/scripts/docs/new_doc.py --type adr --name <kebab-case> --title "<タイトル>"` で雛形を生成して記述する。
    - ステータスは `提案` / `採用` / `非推奨` / `置換` のいずれかのみを使用する（「承認」等の独自表記は構造検証でエラーになる）。
-   - 既存方針を置き換える場合は、旧 ADR のステータスを「置換」に更新し、`../../scripts/docs/find_refs.py` で参照箇所を確認して新しい ADR 側へリンクを残す。
+   - 既存方針を置き換える場合は、旧 ADR のステータスを「置換」に更新し、`.claude/scripts/docs/find_refs.py` で参照箇所を確認して新しい ADR 側へリンクを残す。
    - 機能や方針を代替なしで廃止する場合は、以下の基準で扱う：
      - **残す（ステータスを「非推奨」に更新）**：将来の再検討・同じ失敗を防ぐための教訓や制約の知見があるもの。
      - **削除する**：機能ごと消滅し、技術的教訓や再検討の余地がないもの（削除時は `find_refs.py --fail-on-found` で参照残骸がないか確認する）。
 4. **スクリプト検証と即時修正**
-   - 対象 ADR（および関連ディレクトリ）に構造検証（`../../scripts/docs/validate_structure.py --type adr`）とリンク検証（`../../scripts/docs/validate_links.py`）を実行する。
+   - 対象 ADR（および関連ディレクトリ）に構造検証（`.claude/scripts/docs/validate_structure.py --type adr`）とリンク検証（`.claude/scripts/docs/validate_links.py`）を実行する。
    - ステータス不正やリンク切れが検出された場合は、確認フェーズへ持ち越さず**その場で直ちに修正**し、両スクリプトが終了コード 0 で通過するまで再実行する。
