@@ -123,6 +123,28 @@ native Windows には Claude Code のサンドボックスが無い（macOS / Li
 - ask: `git push` の `--force` / `-f`（フックの確認と二重化）
 - Bash ルールは記述形（`git -C . push` 等）を網羅できないため、境界ではなく補助。トークン分割による判定はフック側が担う
 
+## 実機検証手順
+
+単体テスト（`python -m unittest discover -s scripts -t . -p "*.py" -v`）は settings.json の配線（matcher・`${CLAUDE_PROJECT_DIR}` 形式・フックの実行結果）まで確認するが、Claude Code 本体が読み込むかは実機で確認する。
+
+### 最小サンプルでのスモーク
+
+1. 空のディレクトリを作り `git init` し、`git submodule add <このリポジトリの URL> .claude` で導入する
+2. `python .claude/scripts/setup/setup_env.py` を実行し、前提診断に警告が出ないことを確認する
+3. `python .claude/scripts/repo/validate_customizations.py --run-tests` が終了コード 0 で通ることを確認する
+4. アプリルートで `claude` を起動し、以下を確認する
+
+| 確認 | 操作 | 期待結果 |
+| --- | --- | --- |
+| フック登録 | `/hooks` で PreToolUse を開く | `Bash\|PowerShell` の matcher と `check_shell_command.py` が project settings 由来で表示される |
+| フックの実行ログ | `claude --debug=hooks` で起動（フィルタは `=` 形式のみ有効。カテゴリ名が合わない場合は `--debug` のみで起動しログを検索）、シェルコマンドを実行 | デバッグログにフックの実行記録が出る |
+| コミット拒否 | Claude に `git commit -m x` の実行を依頼 | フックが deny する（実行されない） |
+| 失敗時ブロック | 一時的に `python` を PATH から外して起動 | シェルコマンドがブロックされる（fail-open でない） |
+| CLAUDE.md | `/context all` | `.claude/CLAUDE.md` が 1 回だけ載り、二重に読み込まれていない |
+| スキル | `/skills` | `app-docs` `dev-workflow` `grill-me` `grilling` `handoff` `record-adr` `spec-writing` が並ぶ |
+| エージェント | `/agents`（v2.1.197 以前は一覧 UI、以降は案内のみ）、または Claude に利用可能なサブエージェントを尋ねる | `evaluator` `implementer` `planner` `spec-reviewer` が認識される |
+| ルール | `.py` を Read させた後 `/context all` | `python.md` / `coding_principles.md` が読み込まれ、無関係なルールは載らない |
+
 ## 将来の検討事項
 
 - plugin 化（Claude Code のプラグインとして配布し、サブモジュール運用を置き換える）は未実装。

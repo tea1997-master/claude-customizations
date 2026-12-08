@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -395,6 +396,38 @@ class TestValidateCustomizations(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(validate_repo_customizations(root), [])
+
+    def test_settings_pretooluse_wiring_runs_hook(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        settings = json.loads((repo_root / "settings.json").read_text(encoding="utf-8"))
+        (group,) = settings["hooks"]["PreToolUse"]
+        # matcher は英数字・_・-・空白・, と | のみなら完全一致のツール名リスト（公式 docs: Hooks）
+        self.assertRegex(group["matcher"], r"^[A-Za-z0-9_\- ,|]+$")
+        self.assertEqual(set(re.split(r"[|,]", group["matcher"])), {"Bash", "PowerShell"})
+        (hook,) = group["hooks"]
+        self.assertEqual(hook["command"], "python")
+        self.assertGreater(hook["timeout"], 0)
+        (arg,) = hook["args"]
+        self.assertTrue(arg.startswith("${CLAUDE_PROJECT_DIR}/.claude/"))
+        script = repo_root / arg.removeprefix("${CLAUDE_PROJECT_DIR}/.claude/")
+
+        def run(tool: str, command: str) -> subprocess.CompletedProcess[str]:
+            payload = {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(repo_root)}
+            return subprocess.run(
+                [sys.executable, str(script)],
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+
+        for tool in ("Bash", "PowerShell"):
+            denied = run(tool, "git commit -m x")
+            self.assertEqual(denied.returncode, 0)
+            decision = json.loads(denied.stdout)["hookSpecificOutput"]["permissionDecision"]
+            self.assertEqual(decision, "deny")
+        self.assertEqual(run("Bash", "git status").stdout.strip(), "")
 
     def test_current_repo_passes(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
