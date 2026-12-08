@@ -100,7 +100,7 @@ python .claude/scripts/build/build_exe.py --dry-run
 
 native Windows には Claude Code のサンドボックスが無い（macOS / Linux / WSL2 のみ。公式 docs: Sandboxing）。フックはサンドボックスの有無に依存せず常に同じ規則を適用する。固定コマンド運用の目的は権限確認の削減であり、自動許可はフックの `allow`（または `permissions.allow`）で行う。
 
-- コマンドは正規表現ではなくクォートを解釈したトークン分割で検査する。`&&` `||` `;` `|` `&` 改行 `(` `)` バッククォートで区切った各セグメント（`$(...)`・`bash -c` / `powershell -Command` 内も再帰解析、`git -C . commit`・環境変数代入・`sudo`/`env` 前置にも対応）の `git` サブコマンドと引数を判定し、deny > ask > 判断なしの順に採用する
+- コマンドは正規表現ではなくクォートを解釈したトークン分割で検査する。`&&` `||` `;` `|` `&` 改行 `(` `)` バッククォートで区切った各セグメント（`$(...)`・`bash -c` / `bash -lc` / `sh -ec`（`-` で始まり `c` を含む結合フラグ）/ `powershell -Command`（省略形含む）/ `cmd /c` 内も再帰解析、`git -C . commit`・環境変数代入・`sudo -u root` / `env -u A` 等の値付きオプションを持つ前置にも対応。`git commit` の `-m` / `-F` / `-S` / `-u` / `-t` 以降の文字は値として扱い `-n` と誤判定しない。`env -S` は未対応）の `git` サブコマンドと引数を判定し、deny > ask > 判断なしの順に採用する
 - 入力 JSON を解釈できない場合は終了コード 2 でブロックする（fail-closed）
 - 拒否: `git commit` の `-m` / `--message` / `-am` / `-C` / `--reuse-message` 等、`playground/commit_msg.txt` 以外の `-F`、`--no-verify` / `-n`、`git reset --hard`
 - 確認: `git commit --amend`、`git push` の `--force` / `-f` / `--force-with-lease` / `+refspec` / `--mirror` / `--delete` / `--no-verify`（記述位置・連結・サブシェル内でも検出）

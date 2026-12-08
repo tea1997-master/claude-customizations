@@ -50,7 +50,18 @@ GIT_OPTS_WITH_VALUE: frozenset[str] = frozenset(
 WRAPPERS: frozenset[str] = frozenset({"env", "sudo", "command", "nohup", "time", "exec", "call"})
 # 文字列引数をコマンドとして実行するシェル（`-c` / `-Command` / `/c`）
 SHELLS: frozenset[str] = frozenset({"bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"})
-SHELL_COMMAND_FLAGS: frozenset[str] = frozenset({"-c", "-command", "/c"})
+POSIX_SHELLS: frozenset[str] = frozenset({"bash", "sh", "zsh", "dash"})
+# PowerShell の -Command は省略形（-c / -co / -com ...）も有効。cmd は /c
+POWERSHELL_COMMAND_FLAG = "-command"
+# コマンド名の前に付くラッパーのオプションのうち、値を 1 つ取るもの
+WRAPPER_OPTS_WITH_VALUE: dict[str, frozenset[str]] = {
+    "env": frozenset({"-u", "-C", "--unset", "--chdir"}),
+    "sudo": frozenset(
+        {"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group", "--host"}
+    ),
+}
+# git commit の短縮オプションのうち、値を取る（以降の文字は値なので走査しない）もの
+COMMIT_SHORT_OPTS_WITH_VALUE = "SutF"
 
 ASSIGNMENT_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SUBSTITUTION_PATTERN = re.compile(r"\$\(([^)]*)\)|`([^`]*)`")
@@ -132,11 +143,35 @@ def _strip_prefix(words: list[str]) -> list[str]:
     """先頭の環境変数代入とラッパーコマンドを取り除く。"""
     i = 0
     while i < len(words):
-        if ASSIGNMENT_PATTERN.match(words[i]) or _command_name(words[i]) in WRAPPERS:
+        if ASSIGNMENT_PATTERN.match(words[i]):
             i += 1
             continue
-        break
+        name = _command_name(words[i])
+        if name not in WRAPPERS:
+            break
+        i += 1
+        value_opts = WRAPPER_OPTS_WITH_VALUE.get(name, frozenset())
+        # ラッパー自身のオプション（`env -u A` / `sudo -u root` など）を読み飛ばす
+        while i < len(words) and words[i].startswith("-") and len(words[i]) > 1:
+            tok = words[i]
+            i += 1
+            if tok == "--":
+                break
+            if tok in value_opts:
+                i += 1
+        while i < len(words) and name == "env" and ASSIGNMENT_PATTERN.match(words[i]):
+            i += 1
     return words[i:]
+
+
+def _is_shell_command_flag(shell: str, tok: str) -> bool:
+    """シェルに文字列をコマンドとして実行させるフラグか（`-c` `-lc` `-ec` `-Command` `/c`）。"""
+    low = tok.lower()
+    if shell == "cmd":
+        return low == "/c"
+    if shell in POSIX_SHELLS:
+        return bool(re.fullmatch(r"-[a-z]*c[a-z]*", tok)) or low == "/c"
+    return len(low) >= 2 and low.startswith("-c") and POWERSHELL_COMMAND_FLAG.startswith(low)
 
 
 def _git_subcommand(args: list[str]) -> tuple[str, list[str]]:
@@ -183,6 +218,8 @@ def _check_commit(args: list[str]) -> Decision | None:
                     if _normalize_cmd(value).removeprefix("./") != COMMIT_MSG_FILE:
                         return ("deny", file_msg)
                     break
+                if letter in COMMIT_SHORT_OPTS_WITH_VALUE:
+                    break
                 if letter in "mcC":
                     return ("deny", f"コミットメッセージの直接指定 (-{letter}) は禁止です。{msg_hint}")
                 if letter == "n":
@@ -222,7 +259,7 @@ def _scan(cmd: str, depth: int = 0) -> list[Decision]:
         args = words[1:]
         if name in SHELLS and depth < MAX_DEPTH:
             for idx, tok in enumerate(args):
-                if tok.lower() in SHELL_COMMAND_FLAGS:
+                if _is_shell_command_flag(name, tok):
                     found.extend(_scan(" ".join(args[idx + 1 :]), depth + 1))
                     break
             continue
@@ -359,6 +396,16 @@ class TestCheckShellCommandHook(unittest.TestCase):
             "git commit -F playground/other.txt",
             "git commit --file=other.txt",
             "git commit -Fother.txt",
+            'bash -lc "git commit -m x"',
+            "sh -ec 'git commit -am x'",
+            'zsh -ic "git commit -m x"',
+            'env -u A git commit -m x',
+            'env -C . FOO=1 git commit -m x',
+            'sudo -u root git commit -m x',
+            'powershell -NoProfile -ExecutionPolicy Bypass -Command "git commit -m x"',
+            'pwsh -NoProfile -c "git commit -m x"',
+            'powershell -Com "git commit -m x"',
+            'cmd /c git commit -m x',
         ]
         for cmd in cases:
             for tool in ("Bash", "PowerShell"):
@@ -375,6 +422,16 @@ class TestCheckShellCommandHook(unittest.TestCase):
             for tool in ("Bash", "PowerShell"):
                 self.assertEqual(_decision(cmd, tool), "deny", cmd)
         self.assertEqual(_decision("git reset --soft HEAD~1"), "none")
+
+    def test_does_not_misdetect_no_verify_after_value_options(self) -> None:
+        for cmd in (
+            "git commit -unormal -F playground/commit_msg.txt",
+            "git commit -S0ABCnD -F playground/commit_msg.txt",
+            "git commit -t template.txt -F playground/commit_msg.txt",
+            "git commit -Fplayground/commit_msg.txt",
+        ):
+            self.assertNotEqual(_decision(cmd), "deny", cmd)
+        self.assertEqual(_decision("git commit -unormal -n"), "deny")
 
     def test_denies_no_verify(self) -> None:
         for cmd in (
