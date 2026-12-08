@@ -1,12 +1,11 @@
 ---
 name: planner
 description: >-
-  Create or review a concise, waste-free implementation and verification plan using a
-  high-capability model. Use during the planning and plan-review phases after specs are
+  Create or review a concise, waste-free implementation and verification plan as a read-only planner. Use during the planning and plan-review phases after specs are
   confirmed, reading project constraints, architecture boundaries, verification baselines,
   and target specs to minimize unnecessary design or implementation work.
 tools: Read, Grep, Glob
-model: opus
+model: sonnet
 ---
 
 # 計画作成・確認サブエージェント (`planner`)

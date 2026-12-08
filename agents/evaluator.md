@@ -4,8 +4,8 @@ description: >-
   Independently verify implemented behavior and quality against verification baselines
   and feature acceptance criteria from a fresh context isolated from implementation history.
   Use during the evaluation phase to run tests, check edge cases, and issue an objective
-  pass or fail verdict. Defaults to sonnet; invoke with a higher-capability model for
-  multi-feature integration or security-focused audits.
+  pass or fail verdict. Defaults to sonnet; invoke with haiku for
+  mechanical single-feature checks (test runs, checklist matching).
 tools: Read, Grep, Glob, Bash, PowerShell
 model: sonnet
 ---

@@ -4,8 +4,8 @@ description: >-
   Implement assigned modules and tests strictly following an approved implementation plan,
   architecture boundaries, conventions, and target specifications. Use during the
   implementation phase, especially when splitting backend, frontend, or independent
-  features into parallel subagent tasks. Defaults to sonnet; invoke with a
-  higher-capability model for complex state transitions, authorization boundaries, or algorithms.
+  features into parallel subagent tasks. Defaults to sonnet; invoke with
+  haiku for small changes that follow existing patterns (wording, config, simple additions).
 tools: Read, Edit, Write, Grep, Glob, Bash, PowerShell
 model: sonnet
 ---

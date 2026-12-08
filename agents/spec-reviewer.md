@@ -4,8 +4,8 @@ description: >-
   Review and audit written specifications (feature, http_api, non_http, model, screen,
   and docs/apps/*) from an independent fresh context. Use during the spec-review phase to
   detect contradictions, missing authorization or error cases, broken links, and gaps
-  in acceptance criteria before planning begins. Defaults to sonnet; invoke with a
-  higher-capability model for 3+ files or authorization/state-transition reviews.
+  in acceptance criteria before planning begins. Defaults to sonnet; invoke with
+  haiku for minor spec changes touching 1-2 files without authorization or state transitions.
 tools: Read, Grep, Glob, Bash, PowerShell
 model: sonnet
 ---

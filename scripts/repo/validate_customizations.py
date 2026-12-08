@@ -23,7 +23,7 @@ from scripts.common.log import Logger
 from scripts.common.runner import CommandError, run_command
 from scripts.docs.validate_structure import validate_file
 
-VALID_AGENT_MODEL_ALIASES = {"sonnet", "opus", "haiku", "fable", "inherit"}
+VALID_AGENT_MODEL_ALIASES = {"sonnet", "haiku"}
 MAX_RULE_BYTES = 24_000
 # 公式 docs（sub-agents / skills）のフロントマター。未知のキーは Claude Code が無視するため誤記は無症状になる
 KNOWN_AGENT_KEYS = {
@@ -120,11 +120,11 @@ def validate_repo_customizations(repo_root: Path) -> list[str]:
                 )
             model = fm.get("model")
             if isinstance(model, str) and (
-                model not in VALID_AGENT_MODEL_ALIASES and not model.startswith("claude-")
+                model not in VALID_AGENT_MODEL_ALIASES
             ):
                 errors.append(
                     f"{agent_md}: 無効な model '{model}' です"
-                    f"（許可: {sorted(VALID_AGENT_MODEL_ALIASES)} またはモデル ID）"
+                    f"（許可: {sorted(VALID_AGENT_MODEL_ALIASES)}。最高でも sonnet）"
                 )
             for key in sorted(set(fm) - KNOWN_AGENT_KEYS):
                 errors.append(f"{agent_md}: 未知のフロントマター '{key}' です（Claude Code は無視する）")
@@ -367,6 +367,19 @@ class TestValidateCustomizations(unittest.TestCase):
             (rules_dir / "always_loaded.md").write_text("# 常時読み込み\n", encoding="utf-8")
             errors = validate_repo_customizations(root)
             self.assertEqual(len(errors), 3)
+
+    def test_rejects_models_above_sonnet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            agents_dir = root / "agents"
+            agents_dir.mkdir()
+            for name in ("opus", "fable", "inherit", "claude-opus-5-5"):
+                (agents_dir / f"{name.replace('-', '_')}.md").write_text(
+                    "---\nname: " + name.replace("-", "_") + "\ndescription: demo\nmodel: " + name + "\n---\n",
+                    encoding="utf-8",
+                )
+            errors = validate_repo_customizations(root)
+            self.assertEqual(len([e for e in errors if "無効な model" in e]), 4)
 
     def test_detects_invalid_agent_and_settings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

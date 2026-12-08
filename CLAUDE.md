@@ -4,6 +4,7 @@
 
 - ドキュメント・コード内コメント・コミットメッセージ・応答等の出力はすべて日本語で行う。
 - 一時ファイルや検証・試行用コード（テスト、再現確認、動作確認、データ加工など）は OS の一時フォルダへ置かず、ワークスペース直下の `playground/` を使用する。
+- モデルは最高でも `sonnet` とし、基本コストを抑えるため可能な範囲で `haiku` を使う（`opus` / `fable` は使わない）。
 - 検索は Grep・Glob ツールを使う。シェルコマンドは固定形で実行し（`git commit` は `-m` 禁止、`git commit -F playground/commit_msg.txt`）、PreToolUse フック（`.claude/scripts/hooks/check_shell_command.py`）が検証・自動許可する。詳細は `.claude/scripts/README.md`。
 
 ## 文章規約
