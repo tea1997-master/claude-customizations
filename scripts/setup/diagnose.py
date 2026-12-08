@@ -28,10 +28,17 @@ def diagnose_prerequisites(target_dir: Path) -> list[str]:
             f"Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} 以上が必要です（現在 {sys.version.split()[0]}）"
         )
 
-    if shutil.which("python") is None:
+    python_path = shutil.which("python")
+    if python_path is None:
         warnings.append(
             "`python` が PATH にありません。PreToolUse フックが失敗し、"
             "シェルコマンドが全てブロックされます（Windows ストアのスタブではなく実体を PATH へ）"
+        )
+    elif "/windowsapps/" in python_path.replace("\\", "/").lower():
+        warnings.append(
+            f"`python` が Windows ストアのスタブ（{python_path}）を指しています。"
+            "Python 未導入時はフックが失敗し、シェルコマンドが全てブロックされます"
+            "（実体の python.exe を PATH の先頭へ置くか、アプリ実行エイリアスを無効化する）"
         )
 
     gitmodules = target_dir / ".gitmodules"
@@ -71,6 +78,16 @@ class TestDiagnosePrerequisites(unittest.TestCase):
                 warnings = diagnose_prerequisites(root)
             self.assertEqual(len(warnings), 1)
             self.assertIn("PATH", warnings[0])
+
+    def test_warns_when_python_is_windows_store_stub(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".gitignore").write_text("playground/\n", encoding="utf-8")
+            stub = "C:/Users/u/AppData/Local/Microsoft/WindowsApps/python.exe"
+            with patch("shutil.which", return_value=stub):
+                warnings = diagnose_prerequisites(root)
+            self.assertEqual(len(warnings), 1)
+            self.assertIn("スタブ", warnings[0])
 
     def test_warns_when_playground_not_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
