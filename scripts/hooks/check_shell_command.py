@@ -1,13 +1,8 @@
 """PreToolUse フックで Bash / PowerShell コマンドの事前検証と自動承認を行うスクリプト。
 
-Claude Code から標準入力で受け取る JSON（`tool_name` / `tool_input.command` / `cwd`）を評価し、
-`hookSpecificOutput` の `permissionDecision`（allow / deny / ask）を標準出力へ返す。
-判断しない場合は何も出力せず終了コード 0 で終了し、通常の権限確認に委ねる。
-
-コマンド文字列は正規表現ではなく、クォートを解釈したトークン分割で検査する。
-`&&` `||` `;` `|` `&` 改行 `(` `)` `` ` `` でセグメントに分け、各セグメントの `git` サブコマンドと
-オプションを個別に判定する（deny > ask > 判断なし）。自動許可は文字列全体が固定コマンドと
-完全一致する場合に限る。
+標準入力の JSON を評価し、`hookSpecificOutput` の `permissionDecision` を標準出力へ返す。
+判断しない場合は無出力で終了する。仕様（拒否・確認・自動許可の規則、失敗時の扱い）の正本は
+`scripts/README.md` の「Claude Code フック」節。
 """
 
 from __future__ import annotations
