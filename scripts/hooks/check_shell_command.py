@@ -51,6 +51,13 @@ WRAPPERS: frozenset[str] = frozenset({"env", "sudo", "command", "nohup", "time",
 # 文字列引数をコマンドとして実行するシェル（`-c` / `-Command` / `/c`）
 SHELLS: frozenset[str] = frozenset({"bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"})
 POSIX_SHELLS: frozenset[str] = frozenset({"bash", "sh", "zsh", "dash"})
+POWERSHELL_SHELLS: frozenset[str] = frozenset({"pwsh", "powershell"})
+# PowerShell で文字列を式として評価するコマンド（PowerShell ツールのみ対象）
+PS_EVAL_COMMANDS: frozenset[str] = frozenset({"invoke-expression", "iex"})
+# PowerShell の -EncodedCommand は省略形（-e / -ec / -enc ...）も有効
+POWERSHELL_ENCODED_FLAG = "-encodedcommand"
+# 呼び出し演算子（`& $cmd` / `. $cmd`）。トークン分割時に区切り文字ではなく先頭の単語として残す
+PS_CALL_OPERATORS: frozenset[str] = frozenset({"&", "."})
 # PowerShell の -Command は省略形（-c / -co / -com ...）も有効。cmd は /c
 POWERSHELL_COMMAND_FLAG = "-command"
 # コマンド名の前に付くラッパーのオプションのうち、値を 1 つ取るもの
@@ -65,9 +72,24 @@ COMMIT_SHORT_OPTS_WITH_VALUE = "SutF"
 
 ASSIGNMENT_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SUBSTITUTION_PATTERN = re.compile(r"\$\(([^)]*)\)|`([^`]*)`")
+PS_SUBSTITUTION_PATTERN = re.compile(r"\$\(([^)]*)\)")
+# here-string（`@'...'@` / `@"..."@`）。開始記号の直後と終了記号は行頭が必須
+PS_HERE_STRING_PATTERN = re.compile(r"@(['\"])[ \t]*\r?\n.*?\r?\n\1@", re.DOTALL)
 MAX_DEPTH = 3
 
 Decision = tuple[str, str]  # (deny | ask, 理由)
+
+DYNAMIC_CALL_REASON = (
+    "変数・式で指定したコマンドの実行（`& $cmd` / `. $cmd` / `& (...)`）は中身が静的に読めないため、"
+    "毎回ユーザー確認が必要です。"
+)
+DYNAMIC_EVAL_REASON = (
+    "Invoke-Expression / iex は文字列をコードとして実行し中身が静的に読めないため、"
+    "毎回ユーザー確認が必要です。"
+)
+ENCODED_COMMAND_REASON = (
+    "-EncodedCommand（Base64 のコマンド）は中身が静的に読めないため、毎回ユーザー確認が必要です。"
+)
 
 
 def _normalize_cmd(cmd: str) -> str:
@@ -88,19 +110,44 @@ def _deny(reason: str) -> dict[str, str]:
     return {"decision": "deny", "reason": reason}
 
 
-def split_segments(cmd: str) -> list[list[str]]:
+def _mask_here_strings(cmd: str) -> str:
+    """PowerShell の here-string を 1 つの単語へ置き換える。
+
+    単引用符形（`@'...'@`）は中身が純粋な文字列のため無視する。二重引用符形（`@"..."@`）は
+    `$(...)` を式展開するため、内側のコマンドを末尾へ別行として追加し解析対象に残す。
+    """
+    extra: list[str] = []
+
+    def replace(m: re.Match[str]) -> str:
+        if m.group(1) == '"':
+            extra.extend(PS_SUBSTITUTION_PATTERN.findall(m.group(0)))
+        return "HERESTRING"
+
+    masked = PS_HERE_STRING_PATTERN.sub(replace, cmd)
+    return "\n".join([masked, *extra]) if extra else masked
+
+
+def split_segments(cmd: str, powershell: bool = False) -> list[list[str]]:
     """コマンド文字列をクォートを解釈して、セグメントごとの単語リストへ分割する。
 
     セグメント区切りは `&&` `||` `;` `|` `&` 改行 `(` `)` バッククォート。リダイレクト記号
     (`<` `>`) は単語の区切りとして扱い、セグメントは分けない。ダブルクォート内の
     `$(...)` / バッククォートは内側を別コマンドとして追加で解析する。
+
+    `powershell=True` では PowerShell の構文で解釈する。バッククォートはエスケープ文字
+    （直後の 1 文字を字面どおり単語へ含め、改行直前なら行継続）、`''` / `""` はクォート内の
+    引用符、`{` `}` はセグメント区切り。セグメント先頭の単独 `&` は呼び出し演算子として単語
+    `&` を残す（`& $cmd` の検出用）。here-string は 1 つの単語へ置き換える。
     """
+    if powershell:
+        cmd = _mask_here_strings(cmd)
     segments: list[list[str]] = []
     words: list[str] = []
     cur: list[str] = []
     in_word = False
     quote = ""
     nested: list[str] = []
+    separators = "\n;&|(){}" if powershell else "\n;&|()`"
 
     def flush_word() -> None:
         nonlocal in_word
@@ -116,31 +163,76 @@ def split_segments(cmd: str) -> list[list[str]]:
             segments.append(words)
         words = []
 
-    for ch in cmd:
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        i += 1
         if quote:
-            if ch == quote:
+            if powershell and quote == "'":
+                if ch == "'" and i < n and cmd[i] == "'":
+                    cur.append("'")
+                    i += 1
+                elif ch == "'":
+                    quote = ""
+                else:
+                    cur.append(ch)
+            elif powershell:
+                if ch == "`" and i < n:
+                    cur.append(cmd[i])
+                    i += 1
+                elif ch == '"' and i < n and cmd[i] == '"':
+                    cur.append('"')
+                    i += 1
+                elif ch == '"':
+                    quote = ""
+                else:
+                    cur.append(ch)
+            elif ch == quote:
                 quote = ""
             else:
                 cur.append(ch)
+            continue
+        if powershell and ch == "`":
+            if i < n:
+                nxt = cmd[i]
+                i += 1
+                if nxt in "\r\n":
+                    # 行継続（バッククォート + 改行）は空白として扱う
+                    if nxt == "\r" and i < n and cmd[i] == "\n":
+                        i += 1
+                    flush_word()
+                else:
+                    cur.append(nxt)
+                    in_word = True
             continue
         if ch in "'\"":
             quote = ch
             in_word = True
         elif ch in " \t\r<>":
             flush_word()
-        elif ch in "\n;&|()`":
+        elif powershell and ch == "&":
+            if i < n and cmd[i] == "&":
+                i += 1
+                end_segment()
+            elif not words and not in_word:
+                words.append("&")
+            else:
+                end_segment()
+        elif ch in separators:
             end_segment()
         else:
             cur.append(ch)
             in_word = True
     end_segment()
 
+    pattern = PS_SUBSTITUTION_PATTERN if powershell else SUBSTITUTION_PATTERN
     for segment in list(segments):
         for word in segment:
-            for m in SUBSTITUTION_PATTERN.finditer(word):
-                nested.append(m.group(1) or m.group(2) or "")
+            for m in pattern.finditer(word):
+                nested.append(m.group(1) or (m.group(2) if not powershell else "") or "")
     for inner in nested:
-        segments.extend(split_segments(inner))
+        segments.extend(split_segments(inner, powershell))
     return segments
 
 
@@ -182,6 +274,14 @@ def _is_shell_command_flag(shell: str, tok: str) -> bool:
     if shell in POSIX_SHELLS:
         return bool(re.fullmatch(r"-[a-z]*c[a-z]*", tok)) or low == "/c"
     return len(low) >= 2 and low.startswith("-c") and POWERSHELL_COMMAND_FLAG.startswith(low)
+
+
+def _is_encoded_command_flag(tok: str) -> bool:
+    """PowerShell の -EncodedCommand（`-e` `-ec` `-enc` ... の省略形を含む）か。"""
+    low = tok.lower()
+    if low == "-ec":  # -EncodedCommand の別名（前方一致ではない）
+        return True
+    return len(low) >= 2 and low.startswith("-e") and POWERSHELL_ENCODED_FLAG.startswith(low)
 
 
 def _git_subcommand(args: list[str]) -> tuple[str, list[str]]:
@@ -258,19 +358,35 @@ def _check_push(args: list[str]) -> Decision | None:
     return None
 
 
-def _scan(cmd: str, depth: int = 0) -> list[Decision]:
-    """コマンド全体を走査し、各セグメントの deny / ask 判定を集める。"""
+def _scan(cmd: str, depth: int = 0, powershell: bool = False) -> list[Decision]:
+    """コマンド全体を走査し、各セグメントの deny / ask 判定を集める。
+
+    `powershell=True`（PowerShell ツール、および `powershell -Command` 内）では PowerShell の
+    構文で分割し、静的に読めない実行（`Invoke-Expression` / `& $var` 等）を ask にする。
+    """
     found: list[Decision] = []
-    for words in split_segments(cmd):
+    for words in split_segments(cmd, powershell):
+        if powershell and words[0] in PS_CALL_OPERATORS:
+            if len(words) == 1 or words[1].startswith(("$", "@")):
+                found.append(("ask", DYNAMIC_CALL_REASON))
+                continue
+            words = words[1:]
         words = _strip_prefix(words)
         if not words:
             continue
         name = _command_name(words[0])
         args = words[1:]
+        if powershell and name in PS_EVAL_COMMANDS:
+            found.append(("ask", DYNAMIC_EVAL_REASON))
+            continue
         if name in SHELLS and depth < MAX_DEPTH:
+            is_ps_shell = name in POWERSHELL_SHELLS
             for idx, tok in enumerate(args):
+                if is_ps_shell and _is_encoded_command_flag(tok):
+                    found.append(("ask", ENCODED_COMMAND_REASON))
+                    break
                 if _is_shell_command_flag(name, tok):
-                    found.extend(_scan(" ".join(args[idx + 1 :]), depth + 1))
+                    found.extend(_scan(" ".join(args[idx + 1 :]), depth + 1, is_ps_shell))
                     break
             continue
         if name != "git":
@@ -318,7 +434,7 @@ def evaluate_shell_command(payload: dict[str, Any]) -> dict[str, str]:
             return _deny("コミットメッセージ規約違反: " + " / ".join(errors))
         return {"decision": "allow"}
 
-    findings = _scan(cmd)
+    findings = _scan(cmd, powershell=payload.get("tool_name") == "PowerShell")
     for kind in ("deny", "ask"):
         for decision, reason in findings:
             if decision == kind:
@@ -577,6 +693,149 @@ class TestCheckShellCommandHook(unittest.TestCase):
         )
         self.assertEqual(split_segments("a\nb | c & d"), [["a"], ["b"], ["c"], ["d"]])
         self.assertEqual(split_segments("git add -A > out.txt"), [["git", "add", "-A", "out.txt"]])
+
+    def test_split_segments_powershell_syntax(self) -> None:
+        ps = lambda c: split_segments(c, True)  # noqa: E731
+        self.assertEqual(ps("git commit `-m x"), [["git", "commit", "-m", "x"]])
+        self.assertEqual(ps("g`it commit"), [["git", "commit"]])
+        self.assertEqual(ps("git `\n commit"), [["git", "commit"]])
+        self.assertEqual(ps("git `\r\n commit"), [["git", "commit"]])
+        self.assertEqual(ps("echo 'it''s' x"), [["echo", "it's", "x"]])
+        self.assertEqual(ps('echo "a`"b" x'), [["echo", 'a"b', "x"]])
+        self.assertEqual(ps("echo 'a`b'"), [["echo", "a`b"]])
+        self.assertEqual(ps("a && b"), [["a"], ["b"]])
+        self.assertEqual(ps("& git x; & $g y"), [["&", "git", "x"], ["&", "$g", "y"]])
+        self.assertEqual(ps("& { git x }"), [["&"], ["git", "x"]])
+        self.assertEqual(ps("echo @'\ngit commit -m x\n'@ y"), [["echo", "HERESTRING", "y"]])
+        # Bash 側のバッククォートは従来どおりコマンド置換の区切り
+        self.assertEqual(split_segments("echo `git status`"), [["echo"], ["git", "status"]])
+
+    def test_powershell_backtick_escapes_are_detected(self) -> None:
+        deny_cases = [
+            "git commit `-m \"x\"",
+            "git commit -`m x",
+            "git commit `--message=x",
+            "git commit `-am x",
+            "git commit `--no-verify",
+            "git commit `-n",
+            "g`it commit -m x",
+            "git `commit -m x",
+            "git commit `\n -m x",
+            "git commit `\r\n -m x",
+            "git commit -m 'it''s'",
+            "git commit -F `other.txt",
+            "git reset `--hard",
+            "& git commit -m x",
+            "& 'git' commit -m x",
+            "& { git commit -m x }",
+            "Get-ChildItem | ForEach-Object { git commit -m x }",
+            "git commit -m @'\nmsg\n'@",
+            'powershell -Command "git commit `-m x"',
+            "git status; git commit `-m x",
+        ]
+        for cmd in deny_cases:
+            self.assertEqual(_decision(cmd, "PowerShell"), "deny", cmd)
+        ask_cases = [
+            "git push `--force",
+            "git push -`f",
+            "git `push --force origin main",
+            "git status; git push --force",
+            "git push `\n --force",
+            "git push origin `+main",
+        ]
+        for cmd in ask_cases:
+            self.assertEqual(_decision(cmd, "PowerShell"), "ask", cmd)
+
+    def test_powershell_here_string_content_is_data(self) -> None:
+        cmd = "Set-Content x.txt @'\ngit commit -m x\niex y\n'@"
+        self.assertEqual(_decision(cmd, "PowerShell"), "none")
+        cmd = 'Set-Content x.txt @"\ngit commit -m x\n"@'
+        self.assertEqual(_decision(cmd, "PowerShell"), "none")
+        cmd = 'Set-Content x.txt @"\n$(git commit -m x)\n"@'
+        self.assertEqual(_decision(cmd, "PowerShell"), "deny")
+
+    def test_powershell_asks_on_invoke_expression(self) -> None:
+        for cmd in (
+            'Invoke-Expression "git commit -m x"',
+            'iex "git push -f"',
+            "IEX $s",
+            "invoke-expression $s",
+            '"git status" | iex',
+            "git status; iex $x",
+            "git status && Invoke-Expression $x",
+            'powershell -Command "iex $x"',
+        ):
+            res = evaluate_shell_command(_payload(cmd, tool="PowerShell"))
+            self.assertEqual(res["decision"], "ask", cmd)
+            self.assertIn("静的に読めない", res["reason"], cmd)
+
+    def test_powershell_asks_on_dynamic_call(self) -> None:
+        for cmd in (
+            '$g="git"; & $g commit -m x',
+            '$g = "git"; & $g commit -m x',
+            "& $g",
+            ". $g",
+            "& ($x) commit",
+            '& ("g"+"it") commit -m x',
+            '& "$g" commit',
+            "& (Get-Command git) status",
+            "git status; & $g push",
+            "echo x | & $cmd",
+            "& @args",
+        ):
+            res = evaluate_shell_command(_payload(cmd, tool="PowerShell"))
+            self.assertEqual(res["decision"], "ask", cmd)
+            self.assertIn("静的に読めない", res["reason"], cmd)
+
+    def test_asks_on_encoded_command(self) -> None:
+        for shell in ("powershell", "pwsh", "powershell.exe", "pwsh.exe"):
+            for flag in ("-e", "-ec", "-enc", "-EncodedCommand", "-ENCODEDCOMMAND", "-encodedcomm"):
+                cmd = f"{shell} -NoProfile {flag} ZwBpAHQA"
+                res = evaluate_shell_command(_payload(cmd, tool="PowerShell"))
+                self.assertEqual(res["decision"], "ask", cmd)
+                self.assertIn("静的に読めない", res["reason"], cmd)
+        # Bash ツールから呼び出した場合も検出する
+        self.assertEqual(_decision("pwsh -enc ZwBpAHQA", "Bash"), "ask")
+        # -Command は従来どおり中身を解析する（-ExecutionPolicy 等の省略形と混同しない）
+        self.assertEqual(_decision("pwsh -ex Bypass -c 'git commit -m x'", "PowerShell"), "deny")
+        self.assertEqual(_decision("pwsh -NoProfile -File x.ps1", "PowerShell"), "none")
+
+    def test_powershell_does_not_overblock(self) -> None:
+        for cmd in (
+            "git status",
+            "git status --short",
+            'python -m unittest discover -s scripts -t . -p "*.py"',
+            "Get-ChildItem -Recurse",
+            "Get-ChildItem | Where-Object { $_.Length -gt 0 }",
+            'Select-String -Path a.txt -Pattern "git commit -m"',
+            "$g = 'git'; Write-Output $g",
+            "$x = (Get-Date).Year",
+            "& .\\run.ps1 -Name a",
+            "& 'C:\\Program Files\\tool.exe' --version",
+            ". .\\profile.ps1",
+            "git commit -F playground/commit_msg.txt",
+            "git log --grep='-m'",
+            'Write-Output "a `"quoted`" b"',
+            "Write-Output 'iex is a word'",
+            "Get-Command iex",
+            "git push origin main",
+        ):
+            decision = _decision(cmd, "PowerShell")
+            self.assertIn(decision, ("none", "deny"), cmd)
+            if "commit -F" not in cmd:
+                self.assertEqual(decision, "none", cmd)
+
+    def test_bash_tool_ignores_powershell_only_rules(self) -> None:
+        for cmd in (
+            'iex "git push -f"',
+            "Invoke-Expression $x",
+            "& $g commit",
+            ". $g",
+            "$g=git; & $g push",
+        ):
+            self.assertEqual(_decision(cmd, "Bash"), "none", cmd)
+        # Bash ではバッククォートはコマンド置換
+        self.assertEqual(_decision("echo `git commit -m x`", "Bash"), "deny")
 
     def test_main_blocks_on_invalid_stdin(self) -> None:
         class _Stdin:
