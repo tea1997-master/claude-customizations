@@ -1,6 +1,6 @@
 ---
 paths:
-  - "**/*.{py,js,mjs,cjs,ts,tsx,jsx,vue,svelte,html,css,scss,toml,json,yaml,yml}"
+  - "**/*.{py,js,mjs,cjs,ts,tsx,jsx,vue,svelte,html,css,scss}"
 ---
 
 # コーディング原則
