@@ -1,6 +1,6 @@
 """開発環境の初期セットアップおよび依存パッケージ同期スクリプト。
 
-カレントディレクトリに対して以下を冪等に実行する:
+カレントディレクトリに対して以下を冪等に実行する（開始前に前提診断の警告を表示する）:
 1. .gitignore の作成または playground / Python / .venv / Ruff 関連エントリの追記
 2. playground/ ディレクトリの作成
 3. pyproject.toml の生成（既存時はスキップ）
@@ -25,6 +25,7 @@ if __package__ in (None, ""):
 from scripts.common.fs import ensure_dir
 from scripts.common.log import Logger
 from scripts.common.runner import CommandError
+from scripts.setup.diagnose import diagnose_prerequisites
 from scripts.setup.gitignore import setup_gitignore
 from scripts.setup.pyproject import read_pyproject_dependencies, setup_pyproject
 from scripts.setup.venv import setup_venv
@@ -78,6 +79,8 @@ def run_setup(options: SetupOptions, *, logger: Logger | None = None) -> int:
     """指定されたオプションでセットアップおよび依存同期を実行する。"""
     log = logger or Logger(prefix="setup", dry_run=options.dry_run)
     log.info(f"セットアップを開始します: {options.target_dir}")
+    for warning in diagnose_prerequisites(options.target_dir):
+        log.warn(warning)
 
     try:
         ensure_dir(options.target_dir, dry_run=options.dry_run)

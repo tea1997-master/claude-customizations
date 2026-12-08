@@ -37,7 +37,7 @@ git add .claude; git commit                           # 更新後、アプリ側
 
 ## 初期セットアップ・依存同期 (`setup/setup_env.py`)
 
-アプリケーションのルートで実行すると、以下を冪等に行う。
+アプリケーションのルートで実行すると、前提診断（サブモジュール初期化・Python 3.11 以上・`python` の PATH・`playground/` の gitignore。警告のみで継続）の後、以下を冪等に行う。
 
 1. `.gitignore` への `playground/` / Python / `.venv` / Ruff エントリ追記
 2. `playground/` ディレクトリの作成
