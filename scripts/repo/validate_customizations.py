@@ -205,6 +205,11 @@ def _check_settings(settings_json: Path, repo_root: Path) -> list[str]:
     for event, groups in hooks.items():
         for group in groups:
             for hook in group.get("hooks", []):
+                if event == "PreToolUse" and hook.get("onFailure") != "block":
+                    errors.append(
+                        f"{settings_json}: PreToolUse のフックに onFailure: \"block\" が必要です"
+                        "（フック失敗時に素通り（fail-open）させないため）"
+                    )
                 parts = [str(hook.get("command", "")), *map(str, hook.get("args", []))]
                 for part in parts:
                     m = HOOK_SCRIPT_PATTERN.search(part)
@@ -324,6 +329,7 @@ class TestValidateCustomizations(unittest.TestCase):
                                             "type": "command",
                                             "command": "python",
                                             "args": ["${CLAUDE_PROJECT_DIR}/.claude/missing.py"],
+                                            "onFailure": "block",
                                         }
                                     ],
                                 }
@@ -335,6 +341,22 @@ class TestValidateCustomizations(unittest.TestCase):
             )
             errors = validate_repo_customizations(root)
             self.assertEqual(len(errors), 3)
+
+    def test_requires_on_failure_block_for_pretooluse_hooks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hook = {"type": "command", "command": "python", "args": []}
+            (root / "settings.json").write_text(
+                json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(len(validate_repo_customizations(root)), 1)
+            hook["onFailure"] = "block"
+            (root / "settings.json").write_text(
+                json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(validate_repo_customizations(root), [])
 
     def test_current_repo_passes(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]

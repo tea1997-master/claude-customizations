@@ -83,10 +83,27 @@ python .claude/scripts/build/build_exe.py --dry-run
 
 native Windows には Claude Code のサンドボックスが無い（macOS / Linux / WSL2 のみ。公式 docs: Sandboxing）。フックはサンドボックスの有無に依存せず常に同じ規則を適用する。固定コマンド運用の目的は権限確認の削減であり、自動許可はフックの `allow`（または `permissions.allow`）で行う。
 
+- 入力 JSON を解釈できない場合は終了コード 2 でブロックする（fail-closed）
 - 常に拒否: `git commit -m ...`（`playground/commit_msg.txt` 経由 + `git commit -F playground/commit_msg.txt` のみ許可、規約違反メッセージは拒否）
 - 自動許可（完全一致のみ）: `run_checks.py --e2e [--cov]`・`capture_screenshots.py`・`pytest -m e2e|slow`・`git add -A|-u`・`git push`・検証済みの `git commit -F playground/commit_msg.txt`
 - 常に確認: `git push --force` / `-f`
 - `git status` / `git log` / `git diff` は判断しない（通常の権限確認に委ねる）
+
+### フック失敗時の扱い（fail-open 対策）
+
+既定ではフックの起動失敗（`python` が PATH に無い等）・タイムアウト・終了コード 0/2 以外は、警告のみでツール実行が続行される（fail-open。公式 docs: Hooks）。`settings.json` の PreToolUse フックには `"onFailure": "block"` を指定し、失敗時は実行をブロックする。
+
+- 最低バージョン: Claude Code v2.1.295 以降（`onFailure` は command / http フック対応）。未満では未知のキーとして無視され fail-open に戻る
+- 前提: `python`（実体の `python.exe`）が PATH 上で解決できること。解決できない環境ではシェルコマンドが全てブロックされるため、`python` を PATH へ導入する（Windows ストアのスタブではなく実体）
+- `repo/validate_customizations.py` が PreToolUse フックの `onFailure: "block"` 指定を検証する
+
+### permissions（宣言的ルール）
+
+`settings.json` の `permissions` は deny / ask のみ定義し、allow は追加しない（自動許可はフックの完全一致のみ）。
+
+- deny: `.env` / `.env.*` の Read、`git reset --hard`
+- ask: `git push` の `--force` / `-f`（フックの確認と二重化）
+- Bash ルールは記述形（`git -C . push` 等）を網羅できないため、境界ではなく補助。トークン分割による判定はフック側が担う
 
 ## 単体テスト
 

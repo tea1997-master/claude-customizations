@@ -8,6 +8,8 @@ Claude Code から標準入力で受け取る JSON（`tool_name` / `tool_input.c
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import re
 import sys
@@ -15,6 +17,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -119,8 +122,10 @@ def main() -> int:
         payload = json.loads(raw) if raw.strip() else {}
         if not isinstance(payload, dict):
             payload = {}
-    except (OSError, json.JSONDecodeError):
-        return 0
+    except (OSError, json.JSONDecodeError) as exc:
+        # 入力を解釈できない場合は素通り（fail-open）させず、終了コード 2 でツール実行をブロックする
+        print(f"フック入力を解釈できませんでした: {exc}", file=sys.stderr)
+        return 2
 
     output = to_hook_output(evaluate_shell_command(payload))
     if output is not None:
@@ -180,6 +185,13 @@ class TestCheckShellCommandHook(unittest.TestCase):
             {"tool_name": "Read", "tool_input": {"command": "git push --force"}}
         )
         self.assertEqual(res_other_tool["decision"], "none")
+
+    def test_main_blocks_on_invalid_stdin(self) -> None:
+        class _Stdin:
+            buffer = io.BytesIO(b"{not json")
+
+        with patch.object(sys, "stdin", _Stdin()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(), 2)
 
     def test_hook_output_format(self) -> None:
         self.assertIsNone(to_hook_output({"decision": "none"}))
