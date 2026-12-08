@@ -7,6 +7,7 @@ description: >-
   session/agent, or resume from a handoff file. Do not use for summarizing general
   chat explanations, writing permanent specs or ADRs, or running end-to-end
   development workflows from scratch.
+argument-hint: "[作成 | 再開] [名前]"
 ---
 
 # 作業引き継ぎ (`handoff`)

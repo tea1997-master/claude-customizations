@@ -6,6 +6,7 @@ description: >-
   mixed requests (bug fix + spec change + feature), and full app builds. Do not use for
   standalone questions, trivial single-file fixes, or single-skill requests
   (spec-writing or record-adr alone).
+argument-hint: "[要求の内容]"
 ---
 
 # 全体開発オーケストレーター (`dev-workflow`)
