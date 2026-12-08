@@ -14,6 +14,23 @@ Python 標準ライブラリのみで動作する定型作業自動化・検証�
 - `hooks/` : Claude Code の PreToolUse フック（`settings.json` から呼び出し）
 - `repo/` : このリポジトリ（`.claude/`）自体の整合性検証
 
+## 導入と運用（サブモジュール）
+
+このリポジトリを各アプリの `.claude/` へサブモジュールとして配置する。
+
+```powershell
+git submodule add <このリポジトリの URL> .claude      # 導入
+git clone --recurse-submodules <アプリの URL>         # 既存アプリの clone（済みなら git submodule update --init）
+git submodule update --remote .claude                 # 共通環境の更新取り込み
+git add .claude; git commit                           # 更新後、アプリ側で参照コミットを記録
+```
+
+- **編集の場所**: 共通環境の変更は、このリポジトリ（または `.claude/` 内でブランチを切って push）で行い、アプリ側では参照コミットの更新のみコミットする。`.claude/` 内を detached HEAD のまま編集して失う事故を避けるため、変更前に `git -C .claude switch main` する
+- **アプリ固有設定**: アプリ固有の `permissions` / `hooks` / `env` は `.claude/settings.local.json` に書く（このリポジトリの `.gitignore` が除外済みのため、サブモジュールを汚さない）。`.claude/settings.json` はサブモジュール内の共通設定なのでアプリ側では編集しない。`permissions` の配列（allow / deny / ask）とフックは設定ファイル間でマージされる
+- **MCP サーバー**: アプリルートの `.mcp.json` に書く（`.claude/` 内ではない）
+- **git status**: サブモジュールの更新・未コミット変更が `.claude` として表示される。アプリ側の変更確認は `git status --ignore-submodules=all` が使える。共通環境側の変更確認は `git -C .claude status`
+- **環境変数の改名**: 旧 `ANTIGRAVITY_*` は `DEVENV_*`（`DEVENV_CAPTURE_SCREENSHOTS` / `DEVENV_SCREENSHOT_DIR` / `DEVENV_SCREENSHOT_LOG` / `DEVENV_WEB_COVERAGE_DIR`）へ変更した。既存アプリの `tests/e2e/conftest.py` が旧名を参照している場合は更新が必要（`rules/testing.md` 参照）
+
 ## CLAUDE.md の読み込み
 
 共通の `CLAUDE.md` は `.claude/CLAUDE.md`（このリポジトリ直下）として Claude Code が自動で読み込む。アプリルートへコピーしない（コピーすると二重に読み込まれる）。アプリ固有の指示は、各アプリ既存のルート `CLAUDE.md`（`./CLAUDE.md`）に書き、共通分と併せて読み込まれる。
@@ -105,6 +122,11 @@ native Windows には Claude Code のサンドボックスが無い（macOS / Li
 - deny: `.env` / `.env.*` の Read、`git reset --hard`
 - ask: `git push` の `--force` / `-f`（フックの確認と二重化）
 - Bash ルールは記述形（`git -C . push` 等）を網羅できないため、境界ではなく補助。トークン分割による判定はフック側が担う
+
+## 将来の検討事項
+
+- plugin 化（Claude Code のプラグインとして配布し、サブモジュール運用を置き換える）は未実装。
+- 実施する場合は `agents/` `skills/` `hooks` をプラグイン構成へ移し、`rules/` と `CLAUDE.md` の配布方法を別途決める。
 
 ## 単体テスト
 
