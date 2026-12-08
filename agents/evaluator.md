@@ -23,7 +23,7 @@ model: sonnet
 
 ## 検証手順
 
-1. **スクリプト一括監査**: `.claude/scripts/check/run_checks.py --cov`（Ruff・高速テスト・Python カバレッジ・スキップ/Lint無効化監査）を実行する。Playwright (`e2e`) 導入アプリで UI・API 結合を変更した場合は `--e2e --cov` で回帰確認と HTML/CSS/JS カバレッジ計測を行い、UI 変更時は `.claude/scripts/check/audit_ui_rules.py`（生 UI 要素・視覚値直書き監査）および `.claude/scripts/check/capture_screenshots.py`（差分画面撮像）も実行する。サンドボックスが有効な Windows 環境で `--e2e` や `capture_screenshots.py` を使う場合はサンドボックス外（`dangerouslyDisableSandbox` 指定・許可ルール運用・固定コマンド形）で実行する。カバレッジ閾値未達や業務ロジック・認可・異常系の重要分岐に未テスト箇所がある場合は不合格として `implementer` へ差し戻す。
+1. **スクリプト一括監査**: `.claude/scripts/check/run_checks.py --cov`（Ruff・高速テスト・Python カバレッジ・スキップ/Lint無効化監査）を実行する。Playwright (`e2e`) 導入アプリで UI・API 結合を変更した場合は `--e2e --cov` で回帰確認と HTML/CSS/JS カバレッジ計測を行い、UI 変更時は `.claude/scripts/check/audit_ui_rules.py`（生 UI 要素・視覚値直書き監査）および `.claude/scripts/check/capture_screenshots.py`（差分画面撮像）も実行する。`--e2e` と `capture_screenshots.py` は固定コマンド形（`scripts/README.md` の Claude Code フック節）で実行すると権限確認を省略できる。カバレッジ閾値未達や業務ロジック・認可・異常系の重要分岐に未テスト箇所がある場合は不合格として `implementer` へ差し戻す。
 2. **受け入れ条件の検証**: `feature.md` の受け入れ条件（正常系・異常系・境界値・認可）がすべて満たされているか実動作またはテストで確認する。コード化された回帰確認は Playwright E2E、保存済み画面の確認は `playground/screenshots/index.html`、視覚レイアウト・レスポンシブ・探索的確認は、親（メイン会話）がブラウザ操作ツールで行う実画面確認と役割を分け、親側で確認すべき項目を報告に含める。
 3. **設計・セキュリティ監査**: 明白なセキュリティ違反（XSS・パス検証漏れ等）や `architecture.md` の依存方向違反がないか確認する。
 

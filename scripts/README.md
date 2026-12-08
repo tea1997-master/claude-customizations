@@ -76,10 +76,14 @@ python .claude/scripts/build/build_exe.py --dry-run
 
 ## Claude Code フック (`hooks/`)
 
-`settings.json` の PreToolUse フック（matcher `Bash|PowerShell`）から `hooks/check_shell_command.py` を呼び出す。標準入力の JSON（`tool_input.command` / `tool_input.dangerouslyDisableSandbox`）を評価し、`hookSpecificOutput.permissionDecision`（`allow` / `deny` / `ask`）を返す。判断しない場合は無出力で終了し通常の権限確認に委ねる。
+`settings.json` の PreToolUse フック（matcher `Bash|PowerShell`）から `hooks/check_shell_command.py` を呼び出す。標準入力の JSON（`tool_input.command`）を評価し、`hookSpecificOutput.permissionDecision`（`allow` / `deny` / `ask`）を返す。判断しない場合は無出力で終了し通常の権限確認に委ねる。
+
+native Windows には Claude Code のサンドボックスが無い（macOS / Linux / WSL2 のみ。公式 docs: Sandboxing）。フックはサンドボックスの有無に依存せず常に同じ規則を適用する。固定コマンド運用の目的は権限確認の削減であり、自動許可はフックの `allow`（または `permissions.allow`）で行う。
 
 - 常に拒否: `git commit -m ...`（`playground/commit_msg.txt` 経由 + `git commit -F playground/commit_msg.txt` のみ許可、規約違反メッセージは拒否）
-- サンドボックス外（`dangerouslyDisableSandbox`）のみ適用: 連結演算子・コマンド置換・変数展開・`cd` の拒否、固定コマンドの自動許可、`git status` / `git log` / `git diff` の拒否、`git push --force` の毎回確認
+- 自動許可（完全一致のみ）: `run_checks.py --e2e [--cov]`・`capture_screenshots.py`・`pytest -m e2e|slow`・`git add -A|-u`・`git push`・検証済みの `git commit -F playground/commit_msg.txt`
+- 常に確認: `git push --force` / `-f`
+- `git status` / `git log` / `git diff` は判断しない（通常の権限確認に委ねる）
 
 ## 単体テスト
 

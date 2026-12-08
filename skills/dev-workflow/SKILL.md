@@ -44,7 +44,7 @@ description: >-
   - ドキュメント作成・更新時は各スキルの検証スクリプト（`scripts/docs/validate_structure.py` / `scripts/docs/validate_links.py`）が終了コード 0 になってから次フェーズへ進む。
   - `spec-reviewer` で要修正なら仕様を修正して再確認する。
   - `evaluator` で不合格なら、実装不備は `implementer` へ、計画・設計不備は `planner` へ差し戻す。
-  - サンドボックスが有効な Windows 環境で E2E・結合テストを実装する場合は、サブエージェントが実装と静的検証（`ruff`・`pytest -m e2e --collect-only` 等、`addopts` の既定除外を回避する `-m e2e` 指定必須）を行い、親（メイン会話）がサンドボックス外（`dangerouslyDisableSandbox` 指定）で `run_checks.py --e2e --cov`・`capture_screenshots.py` を実行する（失敗時はログを添えて `implementer` へ差し戻す）。
+  - E2E・結合テストはサブエージェントが実装と静的検証（`ruff`・`pytest -m e2e --collect-only` 等、`addopts` の既定除外を回避する `-m e2e` 指定必須）まで行い、実テスト（`run_checks.py --e2e --cov`・`capture_screenshots.py`）は親（メイン会話）が固定コマンド形で実行する（失敗時はログを添えて `implementer` へ差し戻す）。
   - `docs/apps/project.md` 等に配布ビルド成果物（Windows `.exe` 等）が定義されている場合は、機能完了ゲートとしてビルドスクリプト（例: `.claude/scripts/build/build_exe.py`）の実行と起動スモークテストを行う。
   - UI 変更時は `run_checks.py --e2e` と `capture_screenshots.py` による画像確認を基本とし、新規画面や大幅なレイアウト変更時は親（メイン会話）がブラウザ操作ツール（Browser / Claude in Chrome 等の MCP）でも実画面確認を行う。
   - `evaluator` 合格後、対象の `feature.md` の受け入れ条件チェックリスト（`- [ ]` → `- [x]`）を更新し、`scripts/docs/validate_structure.py` を再実行してから完了報告する。

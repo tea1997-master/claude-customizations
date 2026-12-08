@@ -4,7 +4,7 @@
 
 - ドキュメント・コード内コメント・コミットメッセージ・応答等の出力はすべて日本語で行う。
 - 一時ファイルや検証・試行用コード（テスト、再現確認、動作確認、データ加工など）は OS の一時フォルダへ置かず、ワークスペース直下の `playground/` を使用する。
-- Windows 環境でサンドボックスが有効な場合、`asyncio` を使う処理（Playwright・FastAPI `TestClient`・`uvicorn` 等）が `WinError 10013` により無期限ハングし、`.git/` 書き込みやサブモジュール参照を伴う `git` 操作も失敗することがある。検索は Grep・Glob ツール（ripgrep 内蔵）を使い、`rg` の個別導入は前提にしない。Ruff・同期単体テスト・`git status --ignore-submodules=all`・`git diff`・`git log` はサンドボックス内で実行し、`--e2e`・結合テスト・スクリーンショット撮像・ローカルサーバー起動・書き込み系 `git` 操作は、サンドボックス外（`dangerouslyDisableSandbox` 指定）で単一固定コマンド（`;`・`&&`・`||`・`$VAR`・`cd` / `Set-Location` 禁止、ステージングは `git add -A` または `git add -u`、`git commit -F playground/commit_msg.txt` 使用）で実行する。`-m` によるコミットメッセージ直指定は使わない。これらは `.claude/settings.json` の PreToolUse フック（`.claude/scripts/hooks/check_shell_command.py`）が検証し、許可ルールで自動承認できる。
+- 検索は Grep・Glob ツールを使う。シェルコマンドは固定形で実行し（`git commit` は `-m` 禁止、`git commit -F playground/commit_msg.txt`）、PreToolUse フック（`.claude/scripts/hooks/check_shell_command.py`）が検証・自動許可する。詳細は `.claude/scripts/README.md`。
 
 ## 文章規約
 

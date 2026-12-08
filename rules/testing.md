@@ -14,7 +14,7 @@ paths:
   - `tests/integration/` : DB やローカル API 結合。重いものは `@pytest.mark.slow` を付与。
   - `tests/e2e/` : Playwright を使うブラウザ E2E テスト。ファイル先頭または関数に `@pytest.mark.e2e`（`pytestmark = pytest.mark.e2e`）を付与。
 - デフォルト実行（`pytest` / `run_checks.py`）では `not e2e and not slow` のみ実行し、開発ループを高速に保つ。
-- **サンドボックス有効時（Windows）の実行切り分け**: Ruff と同期単体テストはサンドボックス内で実行し、`e2e` / `slow`・`run_checks.py --e2e`・`capture_screenshots.py`・ローカルサーバー起動はサンドボックス外（`dangerouslyDisableSandbox` 指定・許可ルール運用・固定コマンド形）で実行する。サブエージェントが E2E・結合テストを実装する場合は静的検証（`ruff`・`--collect-only`・`capture_screenshots.py --dry-run`）まで完了させ、親（メイン会話）がサンドボックス外で実テストを実行する。`run_checks.py --e2e` および `capture_screenshots.py` は事前ループバック検証（`scripts/common/loopback.py`）により制限環境で即座に停止する。
+- **実行コマンドの固定化**: `e2e` / `slow`・`run_checks.py --e2e`・`capture_screenshots.py` は固定コマンド形で実行し、権限確認を減らす（フックの自動許可対象。`scripts/README.md` 参照）。`run_checks.py --e2e` および `capture_screenshots.py` は事前ループバック検証（`scripts/common/loopback.py`）により、接続を拒否する環境で即座に停止する。
 
 ## 速度維持の基本ルール
 - **Fixture スコープの最適化**: DB 接続・アプリサーバー起動・Playwright ブラウザ起動など重い初期化は `scope="session"` または `scope="module"` に置く。

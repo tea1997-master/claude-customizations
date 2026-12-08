@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 def check_loopback_available(timeout: float = 1.0) -> str | None:
     """127.0.0.1 への接続可否を確認し、不可時は原因メッセージを返す。"""
-    # サンドボックス有効時の Windows で socketpair() が無期限ハングする前に接続拒否を検出する
+    # 接続拒否環境（セキュリティソフト・ネットワーク制限等）で asyncio が無期限ハングする前に検出する
     server: socket.socket | None = None
     client: socket.socket | None = None
     accepted: socket.socket | None = None
@@ -27,10 +27,9 @@ def check_loopback_available(timeout: float = 1.0) -> str | None:
         return None
     except OSError as exc:
         return (
-            "127.0.0.1 ループバック接続が OS/サンドボックスにより拒否されました "
-            f"({exc})。Windows 環境では asyncio（Playwright・FastAPI TestClient 等）を"
-            "使う処理が無期限ハングするため、サンドボックス外"
-            "（`dangerouslyDisableSandbox` 指定・許可ルール運用）で実行してください。"
+            f"127.0.0.1 ループバック接続が拒否されました ({exc})。"
+            "asyncio（Playwright・FastAPI TestClient 等）を使う処理が無期限ハングするため、"
+            "セキュリティソフト・ファイアウォール・実行環境のネットワーク制限を確認してください。"
         )
     finally:
         for sock in (accepted, client, server):
@@ -68,7 +67,7 @@ class TestLoopbackCheck(unittest.TestCase):
         self.assertIsNotNone(err)
         assert err is not None
         self.assertIn("WinError 10013", err)
-        self.assertIn("サンドボックス外", err)
+        self.assertIn("ループバック接続が拒否", err)
         client_sock.close.assert_called_once()
         server_sock.close.assert_called_once()
 
