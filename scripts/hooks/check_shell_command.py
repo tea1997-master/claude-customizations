@@ -74,6 +74,16 @@ def _normalize_cmd(cmd: str) -> str:
     return " ".join(cmd.strip().split()).replace("\\", "/")
 
 
+def _is_commit_from_file_cmd(normalized: str) -> bool:
+    """正規化済みコマンドが `git commit -F playground/commit_msg.txt`（`./` 付きも可）か。"""
+    tokens = normalized.split(" ")
+    return (
+        len(tokens) == 4
+        and tokens[:3] == ["git", "commit", "-F"]
+        and tokens[3].removeprefix("./") == COMMIT_MSG_FILE
+    )
+
+
 def _deny(reason: str) -> dict[str, str]:
     return {"decision": "deny", "reason": reason}
 
@@ -299,7 +309,7 @@ def evaluate_shell_command(payload: dict[str, Any]) -> dict[str, str]:
 
     normalized = _normalize_cmd(cmd)
 
-    if normalized == GIT_COMMIT_FROM_FILE_CMD:
+    if _is_commit_from_file_cmd(normalized):
         msg_file = cwd / "playground" / "commit_msg.txt"
         if not msg_file.is_file():
             return _deny("コミット前に `playground/commit_msg.txt` を作成してください。")
@@ -541,6 +551,10 @@ class TestCheckShellCommandHook(unittest.TestCase):
                 _payload("git commit -F playground\\commit_msg.txt", cwd=root)
             )
             self.assertEqual(res_win["decision"], "allow")
+            res_dot = evaluate_shell_command(
+                _payload("git commit -F ./playground/commit_msg.txt", cwd=root)
+            )
+            self.assertEqual(res_dot["decision"], "allow")
             # 連結した場合は自動許可しない
             res_chain = evaluate_shell_command(
                 _payload(GIT_COMMIT_FROM_FILE_CMD + " && git push", cwd=root)
