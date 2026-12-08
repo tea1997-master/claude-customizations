@@ -38,16 +38,16 @@ description: >-
 ## 3. 運用・コンテキスト分離ルール
 
 - **最小コンテキスト受け渡しと `handoff` 連携**：
-  - 複数フェーズや複数トラックをまたぐ場合、および中断時は `handoff` スキル（`templates/workflow/handoff.md`）を用いて状態をトラック単位で保持する。
+  - 複数フェーズや複数トラックをまたぐ場合、および中断時は `handoff` スキル（`.claude/templates/workflow/handoff.md`）を用いて状態をトラック単位で保持する。
   - 各サブエージェントには全体を渡さず、「該当トラックの引き継ぎ要点（対象パス・制約・完了条件）」のみを渡し、不要な資料や過去の ADR を読ませない。
 - **ゲートと差し戻し**：
-  - ドキュメント作成・更新時は各スキルの検証スクリプト（`scripts/docs/validate_structure.py` / `scripts/docs/validate_links.py`）が終了コード 0 になってから次フェーズへ進む。
+  - ドキュメント作成・更新時は各スキルの検証スクリプト（`.claude/scripts/docs/validate_structure.py` / `.claude/scripts/docs/validate_links.py`）が終了コード 0 になってから次フェーズへ進む。
   - `spec-reviewer` で要修正なら仕様を修正して再確認する。
   - `evaluator` で不合格なら、実装不備は `implementer` へ、計画・設計不備は `planner` へ差し戻す。
   - E2E・結合テストはサブエージェントが実装と静的検証（`ruff`・`pytest -m e2e --collect-only` 等、`addopts` の既定除外を回避する `-m e2e` 指定必須）まで行い、実テスト（`run_checks.py --e2e --cov`・`capture_screenshots.py`）は親（メイン会話）が固定コマンド形で実行する（失敗時はログを添えて `implementer` へ差し戻す）。
   - `docs/apps/project.md` 等に配布ビルド成果物（Windows `.exe` 等）が定義されている場合は、機能完了ゲートとしてビルドスクリプト（例: `.claude/scripts/build/build_exe.py`）の実行と起動スモークテストを行う。
   - UI 変更時は `run_checks.py --e2e` と `capture_screenshots.py` による画像確認を基本とし、新規画面や大幅なレイアウト変更時は親（メイン会話）がブラウザ操作ツール（Browser / Claude in Chrome 等の MCP）でも実画面確認を行う。
-  - `evaluator` 合格後、対象の `feature.md` の受け入れ条件チェックリスト（`- [ ]` → `- [x]`）を更新し、`scripts/docs/validate_structure.py` を再実行してから完了報告する。
+  - `evaluator` 合格後、対象の `feature.md` の受け入れ条件チェックリスト（`- [ ]` → `- [x]`）を更新し、`.claude/scripts/docs/validate_structure.py` を再実行してから完了報告する。
   - 仕様確定後や計画確定後にユーザー承認が必要な場合は、確認を取ってから実装へ進む。
 
 ## 4. サブエージェントのモデル選択基準

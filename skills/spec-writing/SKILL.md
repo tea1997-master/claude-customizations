@@ -16,12 +16,12 @@ description: >-
 
 ## 対象テンプレート
 
-- `templates/docs/features/feature.md`: 機能の権限、関連資料ハブ、前提・事後条件、振る舞い、業務/異常規則、受け入れ条件
-- `templates/docs/interfaces/http_api.md`: HTTP エンドポイント、認証・認可、リクエスト/レスポンス、進捗通知、エラー定義
-- `templates/docs/interfaces/non_http.md`: 非 HTTP インターフェース（CLI / IPC・ブリッジ / バッチ / イベント等）の入出力・エラー定義
-- `templates/docs/models/model.md`: ドメインモデルの識別子・削除・一意性、属性、不変条件、計算、ライフサイクル、関連モデル、マイグレーション
-- `templates/docs/screens/screen.md`: 画面種別（ページ / ダイアログ）、ルート・アクセス権限、レイアウト、画面全体の状態、項目・状態表示、操作仕様
-- `templates/docs/screens/parts/part.md`: 部品種別（共通部品 / 画面部品）、パラメータ・バリアント、スタイル上書き制約、状態・表示、操作・イベント
+- `.claude/templates/docs/features/feature.md`: 機能の権限、関連資料ハブ、前提・事後条件、振る舞い、業務/異常規則、受け入れ条件
+- `.claude/templates/docs/interfaces/http_api.md`: HTTP エンドポイント、認証・認可、リクエスト/レスポンス、進捗通知、エラー定義
+- `.claude/templates/docs/interfaces/non_http.md`: 非 HTTP インターフェース（CLI / IPC・ブリッジ / バッチ / イベント等）の入出力・エラー定義
+- `.claude/templates/docs/models/model.md`: ドメインモデルの識別子・削除・一意性、属性、不変条件、計算、ライフサイクル、関連モデル、マイグレーション
+- `.claude/templates/docs/screens/screen.md`: 画面種別（ページ / ダイアログ）、ルート・アクセス権限、レイアウト、画面全体の状態、項目・状態表示、操作仕様
+- `.claude/templates/docs/screens/parts/part.md`: 部品種別（共通部品 / 画面部品）、パラメータ・バリアント、スタイル上書き制約、状態・表示、操作・イベント
 
 ## 手順
 

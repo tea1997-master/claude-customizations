@@ -14,7 +14,7 @@ paths:
   - `tests/integration/` : DB やローカル API 結合。重いものは `@pytest.mark.slow` を付与。
   - `tests/e2e/` : Playwright を使うブラウザ E2E テスト。ファイル先頭または関数に `@pytest.mark.e2e`（`pytestmark = pytest.mark.e2e`）を付与。
 - デフォルト実行（`pytest` / `run_checks.py`）では `not e2e and not slow` のみ実行し、開発ループを高速に保つ。
-- **実行コマンドの固定化**: `e2e` / `slow`・`run_checks.py --e2e`・`capture_screenshots.py` は固定コマンド形で実行し、権限確認を減らす（フックの自動許可対象。`scripts/README.md` 参照）。`run_checks.py --e2e` および `capture_screenshots.py` は事前ループバック検証（`scripts/common/loopback.py`）により、接続を拒否する環境で即座に停止する。
+- **実行コマンドの固定化**: `e2e` / `slow`・`run_checks.py --e2e`・`capture_screenshots.py` は固定コマンド形で実行し、権限確認を減らす（フックの自動許可対象。`.claude/scripts/README.md` 参照）。`run_checks.py --e2e` および `capture_screenshots.py` は事前ループバック検証（`.claude/scripts/common/loopback.py`）により、接続を拒否する環境で即座に停止する。
 
 ## 速度維持の基本ルール
 - **Fixture スコープの最適化**: DB 接続・アプリサーバー起動・Playwright ブラウザ起動など重い初期化は `scope="session"` または `scope="module"` に置く。

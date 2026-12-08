@@ -2,7 +2,7 @@
 name: record-adr
 description: >-
   Record a significant architectural or technical decision as an Architecture Decision Record
-  (ADR) using templates/docs/adrs/adr.md, capturing context, rationale, rejected alternatives, and
+  (ADR) using .claude/templates/docs/adrs/adr.md, capturing context, rationale, rejected alternatives, and
   links to updated docs. Use when choosing between competing technologies, libraries, or
   architectures, changing an established design policy, or when explicitly asked to document
   a design decision or ADR. Do not use for routine implementation choices, trivial bug fixes,
@@ -11,7 +11,7 @@ description: >-
 
 # 設計判断記録の作成・更新 (`record-adr`)
 
-`templates/docs/adrs/adr.md` を用いて、重要な技術選定や設計方針の決定経緯を記録する手順。
+`.claude/templates/docs/adrs/adr.md` を用いて、重要な技術選定や設計方針の決定経緯を記録する手順。
 
 ## 役割の境界（重複排除）
 

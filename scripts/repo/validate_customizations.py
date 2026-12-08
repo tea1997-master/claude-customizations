@@ -30,6 +30,7 @@ REF_PATH_PATTERN = re.compile(
     r"`((?:\.claude/|(?:\.\.?/)*)(?:scripts|templates|skills|agents|rules)/[a-zA-Z0-9_./*-]+)`"
 )
 CLAUDE_DIR_PREFIX = ".claude/"
+BARE_PATH_PREFIXES = ("templates/", "scripts/")
 HOOK_SCRIPT_PATTERN = re.compile(r"\$\{CLAUDE_PROJECT_DIR\}/\.claude/(\S+)")
 
 
@@ -140,6 +141,7 @@ def validate_repo_customizations(repo_root: Path) -> list[str]:
                                 errors.append(
                                     f"{rule_md}: paths の要素 {item} は引用符で囲んでください"
                                 )
+            errors.extend(_check_referenced_paths(rule_md, content, repo_root))
             size_bytes = len(content.encode("utf-8"))
             if size_bytes > MAX_RULE_BYTES:
                 errors.append(
@@ -181,6 +183,12 @@ def _check_referenced_paths(source_md: Path, content: str, repo_root: Path) -> l
     for match in REF_PATH_PATTERN.finditer(content):
         raw_path = match.group(1)
         if "*" in raw_path or raw_path.endswith("/"):
+            continue
+        if raw_path.startswith(BARE_PATH_PREFIXES):
+            errors.append(
+                f"{source_md}: 素の相対パス '{raw_path}' です"
+                f"（アプリルートから解決できるよう '{CLAUDE_DIR_PREFIX}' 付きで記述する）"
+            )
             continue
         if raw_path.startswith(CLAUDE_DIR_PREFIX):
             resolved = (repo_root / raw_path[len(CLAUDE_DIR_PREFIX) :]).resolve()
@@ -282,6 +290,20 @@ class TestValidateCustomizations(unittest.TestCase):
             )
             errors = validate_repo_customizations(root)
             self.assertEqual(len(errors), 2)
+
+    def test_detects_bare_relative_template_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "templates").mkdir()
+            (root / "templates" / "a.md").write_text("# a", encoding="utf-8")
+            skill_dir = root / "skills" / "demo"
+            skill_dir.mkdir(parents=True)
+            head = "---" + chr(10) + "name: demo" + chr(10) + "description: demo" + chr(10) + "---"
+            skill_md = skill_dir / "SKILL.md"
+            skill_md.write_text(head + chr(10) + "`templates/a.md`", encoding="utf-8")
+            self.assertEqual(len(validate_repo_customizations(root)), 1)
+            skill_md.write_text(head + chr(10) + "`.claude/templates/a.md`", encoding="utf-8")
+            self.assertEqual(validate_repo_customizations(root), [])
 
     def test_detects_invalid_rule_frontmatter(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

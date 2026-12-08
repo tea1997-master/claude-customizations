@@ -11,19 +11,19 @@ description: >-
 
 # アプリ基盤ドキュメント作成・更新 (`app-docs`)
 
-`templates/docs/apps/` 配下の 4 テンプレートを用いて、アプリケーション全体の基盤資料を作成・更新する手順。
+`.claude/templates/docs/apps/` 配下の 4 テンプレートを用いて、アプリケーション全体の基盤資料を作成・更新する手順。
 
 ## 対象テンプレートと責務
 
-- `templates/docs/apps/project.md`: アプリ概要、使用技術、起動・ビルド方法、環境変数・シークレット方針、制約と既知の落とし穴
-- `templates/docs/apps/architecture.md`: レイヤー構成、依存境界、状態の正本、データ永続化・マイグレーション方針
-- `templates/docs/apps/conventions.md`: 通信・API 規約、UI/UX 方針、エラーハンドリング・ログ・セキュリティの横断規約
-- `templates/docs/apps/verification.md`: テスト環境分離、テスト範囲・モック境界、動作確認・評価基準
+- `.claude/templates/docs/apps/project.md`: アプリ概要、使用技術、起動・ビルド方法、環境変数・シークレット方針、制約と既知の落とし穴
+- `.claude/templates/docs/apps/architecture.md`: レイヤー構成、依存境界、状態の正本、データ永続化・マイグレーション方針
+- `.claude/templates/docs/apps/conventions.md`: 通信・API 規約、UI/UX 方針、エラーハンドリング・ログ・セキュリティの横断規約
+- `.claude/templates/docs/apps/verification.md`: テスト環境分離、テスト範囲・モック境界、動作確認・評価基準
 
 ## 手順
 
 1. **現状把握と事実確認**
-   - 既存の `docs/apps/`（未作成なら `templates/docs/apps/`）およびリポジトリ内の既存コード・設定ファイルを調査し、すでに判明している事実を整理する。
+   - 既存の `docs/apps/`（未作成なら `.claude/templates/docs/apps/`）およびリポジトリ内の既存コード・設定ファイルを調査し、すでに判明している事実を整理する。
 2. **未確定事項のヒアリング（`grilling` の活用）**
    - 今回決めるべき未確定事項のみを設計ツリーとして整理し、`grilling` スキル（`../grilling/SKILL.md`）の形式（ラウンド制・質問番号・推奨案提示）でユーザーと合意形成する。
    - 調査で確定できる事実を質問しない。また、現段階で決める必要がない細部は無理に埋めず「未定義」のまま残す。
