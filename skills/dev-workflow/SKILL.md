@@ -1,12 +1,11 @@
 ---
 name: dev-workflow
 description: >-
-  Orchestrate end-to-end development workflows across requirements triage, specification,
-  review, planning, implementation, and evaluation. Use when handling multi-phase feature
-  development, complex or mixed requests (e.g., combining bug fixes, spec changes, and
-  new features), or full application builds. Do not use for standalone questions or
-  codebase lookups, single-file trivial fixes without spec changes, or explicit
-  single-step requests targeting only one skill (such as spec-writing or record-adr alone).
+  Route multi-phase development work (triage, spec, review, plan, implement, evaluate)
+  to the right skills and subagents. Use for new features, spec changes or removals,
+  mixed requests (bug fix + spec change + feature), and full app builds. Do not use for
+  standalone questions, trivial single-file fixes, or single-skill requests
+  (spec-writing or record-adr alone).
 ---
 
 # 全体開発オーケストレーター (`dev-workflow`)
