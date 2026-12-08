@@ -32,7 +32,7 @@ argument-hint: "[要求の内容]"
 | **1. 調査・質問** | `Explore`（または直接調査）で回答して完了 |
 | **2. 全体方針変更** | `app-docs` スキル → 既存仕様への波及確認 |
 | **3. 技術選定・判断** | 検討（必要時 `grilling`）→ `record-adr` スキル |
-| **4/5. 機能追加・仕様変更/削除** | `spec-writing` スキル → `spec-reviewer`（原則 `sonnet`、軽微時は `haiku`）→ `planner`（`sonnet` で実装・評価計画＆確認）→ `implementer`（原則 `sonnet`、小規模は `haiku`、必要時並列）→ `evaluator`（原則 `sonnet`） |
+| **4/5. 機能追加・仕様変更/削除** | `spec-writing` スキル → `spec-reviewer`（原則 `sonnet`、軽微時は `haiku`）→ `planner`（`sonnet` で実装・評価計画＆確認）→ `implementer`（原則 `haiku`、`planner` の計画が指定したモデルで実行、必要時並列）→ `evaluator`（原則 `sonnet`） |
 | **6/7. 仕様変更なしの修正・改善** | 原因調査 → 修正・テスト（**2ファイル以下かつ境界変更なし**は直接、**3ファイル以上またはインターフェース・永続化・認可境界変更あり**は `planner` → `implementer` → `evaluator`） |
 
 ## 3. 運用・コンテキスト分離ルール
@@ -56,8 +56,8 @@ argument-hint: "[要求の内容]"
 
 | サブエージェント | 標準 `model` | 上位モデルへ引き上げる条件（境界） |
 |---|---|---|
-| `planner` | `sonnet` | 認可・状態遷移・複数境界の横断変更を含む計画は `opus`（`haiku` 不可: 計画の精度を優先） |
+| `planner` | `sonnet` | 認可・状態遷移・複数境界の横断変更を含む計画は `opus`（`haiku` 不可: 計画の精度を優先）。実装タスクごとに実装モデルを指定し、できる限り `haiku` で実装できる粒度に分割する |
 | `spec-reviewer` | `sonnet` | **1〜2ファイルの軽微な仕様変更**（認可・状態遷移を含まない）は `haiku`。**3ファイル以上**または**認可・状態遷移・複数境界の横断変更**は `opus` |
-| `implementer` | `sonnet` | **既存パターンの踏襲で完結する小規模変更**（文言・設定・単純な追加）は `haiku`。**新規の状態遷移・認可境界・複雑アルゴリズム**を含むトラックは `opus` |
+| `implementer` | `haiku` | `planner` の計画が `sonnet` / `opus` を指定したタスクはその指定に従う。`haiku` が計画の曖昧さで中断した場合は、計画を補った上で `sonnet` で再実行する。`evaluator` が差し戻した場合は、計画は変えずに `sonnet` で再実装する（`haiku` での差し戻しは 1 回まで） |
 | `evaluator` | `sonnet` | **単一機能の機械的な確認**（テスト実行・チェックリスト照合のみ）は `haiku`。**2機能以上の結合評価**または**セキュリティ境界の重点監査**は `opus` |
 | `Explore`（組み込み） | `haiku` | **3ファイル以上の仕様照合・長大な要求分解**は `sonnet`（複雑な依存解析を伴う場合は `opus`） |
