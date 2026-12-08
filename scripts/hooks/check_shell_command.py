@@ -234,6 +234,8 @@ def _scan(cmd: str, depth: int = 0) -> list[Decision]:
             result = _check_commit(sub_args)
         elif sub == "push":
             result = _check_push(sub_args)
+        elif sub == "reset" and "--hard" in sub_args:
+            result = ("deny", "git reset --hard は作業内容を破棄するため禁止です。")
         if result is not None:
             found.append(result)
     return found
@@ -361,6 +363,18 @@ class TestCheckShellCommandHook(unittest.TestCase):
         for cmd in cases:
             for tool in ("Bash", "PowerShell"):
                 self.assertEqual(_decision(cmd, tool), "deny", cmd)
+
+    def test_denies_reset_hard_in_all_forms(self) -> None:
+        for cmd in (
+            "git reset --hard",
+            "git reset --hard HEAD~1",
+            "git -C . reset --hard",
+            "git add -A && git reset --hard",
+            'bash -c "git reset --hard"',
+        ):
+            for tool in ("Bash", "PowerShell"):
+                self.assertEqual(_decision(cmd, tool), "deny", cmd)
+        self.assertEqual(_decision("git reset --soft HEAD~1"), "none")
 
     def test_denies_no_verify(self) -> None:
         for cmd in (

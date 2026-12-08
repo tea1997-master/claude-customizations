@@ -450,6 +450,15 @@ class TestValidateCustomizations(unittest.TestCase):
             self.assertEqual(decision, "deny")
         self.assertEqual(run("Bash", "git status").stdout.strip(), "")
 
+    def test_settings_permissions_cover_both_shell_tools(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        perms = json.loads((repo_root / "settings.json").read_text(encoding="utf-8"))["permissions"]
+        for kind in ("deny", "ask"):
+            rules = perms[kind]
+            bash = {r.removeprefix("Bash(") for r in rules if r.startswith("Bash(")}
+            ps = {r.removeprefix("PowerShell(") for r in rules if r.startswith("PowerShell(")}
+            self.assertEqual(bash, ps, kind)
+
     def test_current_repo_passes(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
         self.assertEqual(validate_repo_customizations(repo_root), [])
