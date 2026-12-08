@@ -23,7 +23,7 @@ from scripts.common.log import Logger
 from scripts.common.runner import CommandError, run_command
 from scripts.docs.validate_structure import validate_file
 
-VALID_AGENT_MODEL_ALIASES = {"sonnet", "haiku"}
+VALID_AGENT_MODEL_ALIASES = {"opus", "sonnet", "haiku"}
 MAX_RULE_BYTES = 24_000
 # 公式 docs（sub-agents / skills）のフロントマター。未知のキーは Claude Code が無視するため誤記は無症状になる
 KNOWN_AGENT_KEYS = {
@@ -124,7 +124,7 @@ def validate_repo_customizations(repo_root: Path) -> list[str]:
             ):
                 errors.append(
                     f"{agent_md}: 無効な model '{model}' です"
-                    f"（許可: {sorted(VALID_AGENT_MODEL_ALIASES)}。最高でも sonnet）"
+                    f"（許可: {sorted(VALID_AGENT_MODEL_ALIASES)}。上限は opus）"
                 )
             for key in sorted(set(fm) - KNOWN_AGENT_KEYS):
                 errors.append(f"{agent_md}: 未知のフロントマター '{key}' です（Claude Code は無視する）")
@@ -373,13 +373,13 @@ class TestValidateCustomizations(unittest.TestCase):
             root = Path(tmp)
             agents_dir = root / "agents"
             agents_dir.mkdir()
-            for name in ("opus", "fable", "inherit", "claude-opus-5-5"):
+            for name in ("fable", "inherit", "claude-opus-5-5"):
                 (agents_dir / f"{name.replace('-', '_')}.md").write_text(
                     "---\nname: " + name.replace("-", "_") + "\ndescription: demo\nmodel: " + name + "\n---\n",
                     encoding="utf-8",
                 )
             errors = validate_repo_customizations(root)
-            self.assertEqual(len([e for e in errors if "無効な model" in e]), 4)
+            self.assertEqual(len([e for e in errors if "無効な model" in e]), 3)
 
     def test_detects_invalid_agent_and_settings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
