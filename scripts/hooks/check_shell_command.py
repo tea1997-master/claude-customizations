@@ -1,9 +1,13 @@
 """PreToolUse フックで Bash / PowerShell コマンドの事前検証と自動承認を行うスクリプト。
 
-Claude Code から標準入力で受け取る JSON（`tool_name` / `tool_input.command` /
-`cwd`）を評価し、`hookSpecificOutput` の
-`permissionDecision`（allow / deny / ask）を標準出力へ返す。判断しない場合は何も出力せず
-終了コード 0 で終了し、通常の権限確認に委ねる。
+Claude Code から標準入力で受け取る JSON（`tool_name` / `tool_input.command` / `cwd`）を評価し、
+`hookSpecificOutput` の `permissionDecision`（allow / deny / ask）を標準出力へ返す。
+判断しない場合は何も出力せず終了コード 0 で終了し、通常の権限確認に委ねる。
+
+コマンド文字列は正規表現ではなく、クォートを解釈したトークン分割で検査する。
+`&&` `||` `;` `|` `&` 改行 `(` `)` `` ` `` でセグメントに分け、各セグメントの `git` サブコマンドと
+オプションを個別に判定する（deny > ask > 判断なし）。自動許可は文字列全体が固定コマンドと
+完全一致する場合に限る。
 """
 
 from __future__ import annotations
@@ -40,7 +44,24 @@ ALLOWED_COMMANDS: set[str] = {
     "git push",
 }
 
-GIT_COMMIT_FROM_FILE_CMD = "git commit -F playground/commit_msg.txt"
+COMMIT_MSG_FILE = "playground/commit_msg.txt"
+GIT_COMMIT_FROM_FILE_CMD = f"git commit -F {COMMIT_MSG_FILE}"
+
+# git のグローバルオプションのうち値を 1 つ取るもの
+GIT_OPTS_WITH_VALUE: frozenset[str] = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix"}
+)
+# コマンド名の前に付く、実コマンドへ処理を委ねるラッパー
+WRAPPERS: frozenset[str] = frozenset({"env", "sudo", "command", "nohup", "time", "exec", "call"})
+# 文字列引数をコマンドとして実行するシェル（`-c` / `-Command` / `/c`）
+SHELLS: frozenset[str] = frozenset({"bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"})
+SHELL_COMMAND_FLAGS: frozenset[str] = frozenset({"-c", "-command", "/c"})
+
+ASSIGNMENT_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+SUBSTITUTION_PATTERN = re.compile(r"\$\(([^)]*)\)|`([^`]*)`")
+MAX_DEPTH = 3
+
+Decision = tuple[str, str]  # (deny | ask, 理由)
 
 
 def _normalize_cmd(cmd: str) -> str:
@@ -49,6 +70,178 @@ def _normalize_cmd(cmd: str) -> str:
 
 def _deny(reason: str) -> dict[str, str]:
     return {"decision": "deny", "reason": reason}
+
+
+def split_segments(cmd: str) -> list[list[str]]:
+    """コマンド文字列をクォートを解釈して、セグメントごとの単語リストへ分割する。
+
+    セグメント区切りは `&&` `||` `;` `|` `&` 改行 `(` `)` バッククォート。リダイレクト記号
+    (`<` `>`) は単語の区切りとして扱い、セグメントは分けない。ダブルクォート内の
+    `$(...)` / バッククォートは内側を別コマンドとして追加で解析する。
+    """
+    segments: list[list[str]] = []
+    words: list[str] = []
+    cur: list[str] = []
+    in_word = False
+    quote = ""
+    nested: list[str] = []
+
+    def flush_word() -> None:
+        nonlocal in_word
+        if in_word:
+            words.append("".join(cur))
+            cur.clear()
+            in_word = False
+
+    def end_segment() -> None:
+        nonlocal words
+        flush_word()
+        if words:
+            segments.append(words)
+        words = []
+
+    for ch in cmd:
+        if quote:
+            if ch == quote:
+                quote = ""
+            else:
+                cur.append(ch)
+            continue
+        if ch in "'\"":
+            quote = ch
+            in_word = True
+        elif ch in " \t\r<>":
+            flush_word()
+        elif ch in "\n;&|()`":
+            end_segment()
+        else:
+            cur.append(ch)
+            in_word = True
+    end_segment()
+
+    for segment in list(segments):
+        for word in segment:
+            for m in SUBSTITUTION_PATTERN.finditer(word):
+                nested.append(m.group(1) or m.group(2) or "")
+    for inner in nested:
+        segments.extend(split_segments(inner))
+    return segments
+
+
+def _command_name(token: str) -> str:
+    name = token.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def _strip_prefix(words: list[str]) -> list[str]:
+    """先頭の環境変数代入とラッパーコマンドを取り除く。"""
+    i = 0
+    while i < len(words):
+        if ASSIGNMENT_PATTERN.match(words[i]) or _command_name(words[i]) in WRAPPERS:
+            i += 1
+            continue
+        break
+    return words[i:]
+
+
+def _git_subcommand(args: list[str]) -> tuple[str, list[str]]:
+    """git のグローバルオプションを読み飛ばし、(サブコマンド, 以降の引数) を返す。"""
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok in GIT_OPTS_WITH_VALUE:
+            i += 2
+        elif tok.startswith("-"):
+            i += 1
+        else:
+            return tok, args[i + 1 :]
+    return "", []
+
+
+def _check_commit(args: list[str]) -> Decision | None:
+    """`git commit` の引数を検査する。-m 系・-F 他ファイル・--no-verify は拒否、--amend は確認。"""
+    msg_hint = f"{COMMIT_MSG_FILE} にメッセージを書き、`{GIT_COMMIT_FROM_FILE_CMD}` を実行してください。"
+    file_msg = f"-F / --file は {COMMIT_MSG_FILE} のみ使用できます。{msg_hint}"
+    amend = False
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        i += 1
+        if tok.startswith("--"):
+            name = tok.split("=", 1)[0]
+            if name in {"--message", "--reuse-message", "--reedit-message"}:
+                return ("deny", f"コミットメッセージの直接指定 ({name}) は禁止です。{msg_hint}")
+            if name == "--no-verify":
+                return ("deny", "--no-verify（フック回避）は禁止です。")
+            if name == "--amend":
+                amend = True
+            if name == "--file":
+                value = tok.split("=", 1)[1] if "=" in tok else (args[i] if i < len(args) else "")
+                if _normalize_cmd(value).removeprefix("./") != COMMIT_MSG_FILE:
+                    return ("deny", file_msg)
+            continue
+        if tok.startswith("-") and len(tok) > 1:
+            for pos, letter in enumerate(tok[1:], start=1):
+                if letter == "F":
+                    rest = tok[pos + 1 :]
+                    value = rest or (args[i] if i < len(args) else "")
+                    if _normalize_cmd(value).removeprefix("./") != COMMIT_MSG_FILE:
+                        return ("deny", file_msg)
+                    break
+                if letter in "mcC":
+                    return ("deny", f"コミットメッセージの直接指定 (-{letter}) は禁止です。{msg_hint}")
+                if letter == "n":
+                    return ("deny", "--no-verify（-n。フック回避）は禁止です。")
+    if amend:
+        return ("ask", "--amend は既存コミットを書き換えるため毎回ユーザー確認が必要です。")
+    return None
+
+
+def _check_push(args: list[str]) -> Decision | None:
+    """`git push` の強制・削除系オプションと `+refspec` を検出して確認を要求する。"""
+    for tok in args:
+        flag = tok.split("=", 1)[0]
+        is_force = (
+            flag in {"--force", "--force-if-includes", "--mirror", "--delete", "--no-verify"}
+            or flag.startswith("--force-with-lease")
+            or (tok.startswith("-") and not tok.startswith("--") and re.search("[fd]", tok))
+            or tok.startswith("+")
+            or ":+" in tok
+        )
+        if is_force:
+            return (
+                "ask",
+                f"強制・削除系の push ({tok}) のため毎回ユーザー確認が必要です。",
+            )
+    return None
+
+
+def _scan(cmd: str, depth: int = 0) -> list[Decision]:
+    """コマンド全体を走査し、各セグメントの deny / ask 判定を集める。"""
+    found: list[Decision] = []
+    for words in split_segments(cmd):
+        words = _strip_prefix(words)
+        if not words:
+            continue
+        name = _command_name(words[0])
+        args = words[1:]
+        if name in SHELLS and depth < MAX_DEPTH:
+            for idx, tok in enumerate(args):
+                if tok.lower() in SHELL_COMMAND_FLAGS:
+                    found.extend(_scan(" ".join(args[idx + 1 :]), depth + 1))
+                    break
+            continue
+        if name != "git":
+            continue
+        sub, sub_args = _git_subcommand(args)
+        result: Decision | None = None
+        if sub == "commit":
+            result = _check_commit(sub_args)
+        elif sub == "push":
+            result = _check_push(sub_args)
+        if result is not None:
+            found.append(result)
+    return found
 
 
 def evaluate_shell_command(payload: dict[str, Any]) -> dict[str, str]:
@@ -72,16 +265,6 @@ def evaluate_shell_command(payload: dict[str, Any]) -> dict[str, str]:
 
     normalized = _normalize_cmd(cmd)
 
-    # -m 直指定は規約検証（commit_msg.txt 経由）を迂回するため拒否
-    if re.match(r"^git\s+commit\b", normalized) and (
-        " -m " in normalized or " --message" in normalized
-    ):
-        return _deny(
-            "コミットメッセージ引数 (-m) は禁止です。"
-            "playground/commit_msg.txt にメッセージを書き込み、"
-            f"`{GIT_COMMIT_FROM_FILE_CMD}` を実行してください。"
-        )
-
     if normalized == GIT_COMMIT_FROM_FILE_CMD:
         msg_file = cwd / "playground" / "commit_msg.txt"
         if not msg_file.is_file():
@@ -91,16 +274,15 @@ def evaluate_shell_command(payload: dict[str, Any]) -> dict[str, str]:
             return _deny("コミットメッセージ規約違反: " + " / ".join(errors))
         return {"decision": "allow"}
 
+    findings = _scan(cmd)
+    for kind in ("deny", "ask"):
+        for decision, reason in findings:
+            if decision == kind:
+                return {"decision": kind, "reason": reason}
+
+    # 自動許可は文字列全体が固定コマンドと完全一致する場合のみ（連結・リダイレクト付きは対象外）
     if normalized in ALLOWED_COMMANDS:
         return {"decision": "allow"}
-
-    if re.match(r"^git\s+push\b", normalized) and (
-        " -f" in normalized or " --force" in normalized
-    ):
-        return {
-            "decision": "ask",
-            "reason": "強制プッシュ (--force / -f) のため毎回ユーザー確認が必要です。",
-        }
 
     return {"decision": "none"}
 
@@ -140,24 +322,137 @@ def _payload(command: str, *, cwd: Path | None = None, tool: str = "Bash") -> di
     return payload
 
 
+def _decision(command: str, tool: str = "Bash") -> str:
+    return evaluate_shell_command(_payload(command, tool=tool))["decision"]
+
+
 class TestCheckShellCommandHook(unittest.TestCase):
     """PreToolUse Bash / PowerShell フックの単体テスト。"""
 
-    def test_denies_commit_m(self) -> None:
-        res = evaluate_shell_command(_payload('git commit -m "feat: テスト"'))
-        self.assertEqual(res["decision"], "deny")
-
-    def test_does_not_block_read_only_git_commands(self) -> None:
-        for cmd in ("git status --short", "git diff", "git log --oneline"):
+    def test_denies_commit_message_options_in_all_forms(self) -> None:
+        cases = [
+            'git commit -m "feat: テスト"',
+            "git commit -m'x'",
+            'git commit -m"x"',
+            'git commit -am "x"',
+            "git commit -sm x",
+            'git commit --message "x"',
+            "git commit --message=x",
+            "git commit -C HEAD",
+            "git commit --reuse-message=HEAD",
+            'git -C . commit -m "x"',
+            'git -c user.name=a commit -m "x"',
+            'git --no-pager commit -m "x"',
+            'GIT_AUTHOR_NAME=a git commit -m "x"',
+            'git.exe commit -m "x"',
+            'git add -A && git commit -m "x"',
+            'git add -A; git commit -m "x"',
+            'git add -A\ngit commit -m "x"',
+            'git status | git commit -m "x"',
+            'git status & git commit -m "x"',
+            'echo $(git commit -m "x")',
+            'echo "$(git commit -m x)"',
+            'bash -c "git commit -m x"',
+            "sh -c 'git commit -am x'",
+            'powershell -Command "git commit -m x"',
+            'pwsh -c "git add -A; git commit -m x"',
+            'sudo git commit -m "x"',
+            'env FOO=1 git commit -m "x"',
+            'git commit -F other.txt',
+            "git commit -F playground/other.txt",
+            "git commit --file=other.txt",
+            "git commit -Fother.txt",
+        ]
+        for cmd in cases:
             for tool in ("Bash", "PowerShell"):
-                res = evaluate_shell_command(_payload(cmd, tool=tool))
-                self.assertEqual(res["decision"], "none", cmd)
+                self.assertEqual(_decision(cmd, tool), "deny", cmd)
 
-    def test_allows_fixed_safe_commands(self) -> None:
-        res = evaluate_shell_command(
-            _payload(".venv\Scripts\python.exe .claude/scripts/check/run_checks.py --e2e --cov")
-        )
-        self.assertEqual(res["decision"], "allow")
+    def test_denies_no_verify(self) -> None:
+        for cmd in (
+            "git commit --no-verify -F playground/commit_msg.txt",
+            "git commit -n -F playground/commit_msg.txt",
+            "git commit -an",
+        ):
+            self.assertEqual(_decision(cmd), "deny", cmd)
+
+    def test_asks_on_amend_and_no_verify_push(self) -> None:
+        self.assertEqual(_decision("git commit --amend -F playground/commit_msg.txt"), "ask")
+        self.assertEqual(_decision("git commit --amend"), "ask")
+        self.assertEqual(_decision("git push --no-verify"), "ask")
+
+    def test_asks_on_force_push_in_all_forms(self) -> None:
+        cases = [
+            "git push --force",
+            "git push -f",
+            "git push origin main --force",
+            "git push origin main -f",
+            "git push -uf origin main",
+            "git push --force-with-lease",
+            "git push --force-with-lease=main",
+            "git push --force-if-includes",
+            "git push origin +main",
+            "git push origin HEAD:+main",
+            "git push --mirror",
+            "git push --delete origin topic",
+            "git push origin -d topic",
+            "git -C . push --force",
+            "git -c push.default=current push -f",
+            "git add -A && git push -f",
+            "git add -A\ngit push --force",
+            "git push origin main | cat && git push -f",
+            'bash -c "git push -f"',
+            "echo $(git push --force)",
+        ]
+        for cmd in cases:
+            for tool in ("Bash", "PowerShell"):
+                self.assertEqual(_decision(cmd, tool), "ask", cmd)
+
+    def test_does_not_block_read_only_or_plain_git_commands(self) -> None:
+        for cmd in (
+            "git status --short",
+            "git diff",
+            "git log --oneline",
+            "git push origin main",
+            "git push -u origin feature/x",
+            'git log --grep="-m"',
+            "echo git commit -m x > note.txt",
+        ):
+            decision = _decision(cmd)
+            self.assertNotEqual(decision, "allow", cmd)
+            self.assertIn(decision, ("none", "deny"), cmd)
+        for cmd in ("git status --short", "git diff", "git log --oneline", "git push origin main"):
+            self.assertEqual(_decision(cmd), "none", cmd)
+
+    def test_allows_only_exact_fixed_commands(self) -> None:
+        for cmd in (
+            ".venv\\Scripts\\python.exe .claude/scripts/check/run_checks.py --e2e --cov",
+            ".venv/Scripts/pytest.exe -m e2e",
+            '.venv/Scripts/pytest.exe -m "e2e or slow"',
+            "git add -A",
+            "git add -u",
+            "git push",
+        ):
+            self.assertEqual(_decision(cmd), "allow", cmd)
+
+    def test_never_allows_chained_or_redirected_fixed_commands(self) -> None:
+        for cmd in (
+            "git add -A; rm -rf x",
+            "git add -A && git push origin main",
+            "git add -A\nrm -rf x",
+            "git add -A | tee out.txt",
+            "git add -A & calc",
+            "git add -A > out.txt",
+            "git add -A 2>&1",
+            "git push > out.txt",
+            "git push && curl x",
+            ".venv/Scripts/pytest.exe -m e2e > out.txt",
+            ".venv/Scripts/pytest.exe -m e2e && echo done",
+            ".venv/Scripts/pytest.exe -m e2e `whoami`",
+            "git add -A $(whoami)",
+            "git add -A -- extra",
+        ):
+            for tool in ("Bash", "PowerShell"):
+                self.assertNotEqual(_decision(cmd, tool), "allow", cmd)
 
     def test_validates_commit_msg_file_before_allowing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -176,15 +471,32 @@ class TestCheckShellCommandHook(unittest.TestCase):
             msg_path.write_text("feat(auth): ログイン機能を追加\n", encoding="utf-8")
             res_ok = evaluate_shell_command(_payload(GIT_COMMIT_FROM_FILE_CMD, cwd=root))
             self.assertEqual(res_ok["decision"], "allow")
+            res_win = evaluate_shell_command(
+                _payload("git commit -F playground\\commit_msg.txt", cwd=root)
+            )
+            self.assertEqual(res_win["decision"], "allow")
+            # 連結した場合は自動許可しない
+            res_chain = evaluate_shell_command(
+                _payload(GIT_COMMIT_FROM_FILE_CMD + " && git push", cwd=root)
+            )
+            self.assertNotEqual(res_chain["decision"], "allow")
 
-    def test_asks_on_force_push_and_ignores_others(self) -> None:
-        res_force = evaluate_shell_command(_payload("git push --force"))
-        self.assertEqual(res_force["decision"], "ask")
-
-        res_other_tool = evaluate_shell_command(
-            {"tool_name": "Read", "tool_input": {"command": "git push --force"}}
+    def test_ignores_other_tools_and_empty_commands(self) -> None:
+        self.assertEqual(
+            evaluate_shell_command({"tool_name": "Read", "tool_input": {"command": "git push -f"}})[
+                "decision"
+            ],
+            "none",
         )
-        self.assertEqual(res_other_tool["decision"], "none")
+        self.assertEqual(_decision("   "), "none")
+
+    def test_split_segments_handles_quotes_and_operators(self) -> None:
+        self.assertEqual(
+            split_segments('git commit -m "a && b"; echo x'),
+            [["git", "commit", "-m", "a && b"], ["echo", "x"]],
+        )
+        self.assertEqual(split_segments("a\nb | c & d"), [["a"], ["b"], ["c"], ["d"]])
+        self.assertEqual(split_segments("git add -A > out.txt"), [["git", "add", "-A", "out.txt"]])
 
     def test_main_blocks_on_invalid_stdin(self) -> None:
         class _Stdin:

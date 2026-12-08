@@ -83,10 +83,11 @@ python .claude/scripts/build/build_exe.py --dry-run
 
 native Windows には Claude Code のサンドボックスが無い（macOS / Linux / WSL2 のみ。公式 docs: Sandboxing）。フックはサンドボックスの有無に依存せず常に同じ規則を適用する。固定コマンド運用の目的は権限確認の削減であり、自動許可はフックの `allow`（または `permissions.allow`）で行う。
 
+- コマンドは正規表現ではなくクォートを解釈したトークン分割で検査する。`&&` `||` `;` `|` `&` 改行 `(` `)` バッククォートで区切った各セグメント（`$(...)`・`bash -c` / `powershell -Command` 内も再帰解析、`git -C . commit`・環境変数代入・`sudo`/`env` 前置にも対応）の `git` サブコマンドと引数を判定し、deny > ask > 判断なしの順に採用する
 - 入力 JSON を解釈できない場合は終了コード 2 でブロックする（fail-closed）
-- 常に拒否: `git commit -m ...`（`playground/commit_msg.txt` 経由 + `git commit -F playground/commit_msg.txt` のみ許可、規約違反メッセージは拒否）
-- 自動許可（完全一致のみ）: `run_checks.py --e2e [--cov]`・`capture_screenshots.py`・`pytest -m e2e|slow`・`git add -A|-u`・`git push`・検証済みの `git commit -F playground/commit_msg.txt`
-- 常に確認: `git push --force` / `-f`
+- 拒否: `git commit` の `-m` / `--message` / `-am` / `-C` / `--reuse-message` 等、`playground/commit_msg.txt` 以外の `-F`、`--no-verify` / `-n`
+- 確認: `git commit --amend`、`git push` の `--force` / `-f` / `--force-with-lease` / `+refspec` / `--mirror` / `--delete` / `--no-verify`（記述位置・連結・サブシェル内でも検出）
+- 自動許可（文字列全体が完全一致する場合のみ。連結・リダイレクト・追加引数付きは許可しない）: `run_checks.py --e2e [--cov]`・`capture_screenshots.py`・`pytest -m e2e|slow`・`git add -A|-u`・`git push`・検証済みの `git commit -F playground/commit_msg.txt`
 - `git status` / `git log` / `git diff` は判断しない（通常の権限確認に委ねる）
 
 ### フック失敗時の扱い（fail-open 対策）
