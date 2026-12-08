@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+
+# 一時・検証領域
+playground/
+# Claude Code ローカル設定
+settings.local.json
+CLAUDE.local.md

@@ -1,0 +1,88 @@
+# scripts
+
+Python 標準ライブラリのみで動作する定型作業自動化・検証スクリプト群。
+各アプリケーションの `.claude/` へサブモジュールとして配置する（このリポジトリのルートが `.claude/` に相当し、`agents/`・`skills/`・`rules/`・`settings.json` は Claude Code に直接読み込まれる）。
+
+## 構成
+
+- `common/` : ログ出力・ファイル操作・コマンド実行・ループバック事前検証の共通モジュール
+- `setup/` : 初期セットアップおよび依存パッケージ同期
+- `build/` : exe ビルド（PyInstaller）
+- `docs/` : 設計資料の雛形生成・参照逆引き・構造/リンク検証
+- `check/` : Ruff・テスト・禁止パターン・UI 規約の静的監査
+- `git/` : コミットメッセージ規約検証・Git フック導入
+- `hooks/` : Claude Code の PreToolUse フック（`settings.json` から呼び出し）
+- `repo/` : このリポジトリ（`.claude/`）自体の整合性検証
+
+## 初期セットアップ・依存同期 (`setup/setup_env.py`)
+
+アプリケーションのルートで実行すると、以下を冪等に行う。
+
+1. `.gitignore` への `playground/` / Python / `.venv` / Ruff エントリ追記
+2. `playground/` ディレクトリの作成
+3. `.claude/CLAUDE.md` のアプリルートへのコピー（`CLAUDE.md`）
+4. `pyproject.toml` の生成（既存時はスキップ）
+5. `pyproject.toml` に記載された依存パッケージの `.venv` への導入
+
+```powershell
+python .claude/scripts/setup/setup_env.py
+python .claude/scripts/setup/setup_env.py --dry-run
+```
+
+## 設計資料管理 (`docs/`)
+
+| スクリプト | 用途 | 実行例 |
+| --- | --- | --- |
+| `docs/new_doc.py` | テンプレートから雛形生成（配置・命名・1行目見出しを統一） | `python .claude/scripts/docs/new_doc.py --type feature --name user-login` |
+| `docs/find_refs.py` | 指定資料を参照しているリンクを逆引き検索（削除前後は `--fail-on-found`） | `python .claude/scripts/docs/find_refs.py docs/models/user.md` |
+| `docs/validate_structure.py` | 必須見出し・1行目一致・未記入プレースホルダ・ADR ステータス・肥大化警告を検証 | `python .claude/scripts/docs/validate_structure.py docs/` |
+| `docs/validate_links.py` | リンク切れ・片方向リンク規約違反を検証 | `python .claude/scripts/docs/validate_links.py docs/` |
+
+## 品質・UI 監査 (`check/`)
+
+| スクリプト | 用途 | 実行例 |
+| --- | --- | --- |
+| `check/run_checks.py` | `.venv` の Ruff・高速テスト（`--e2e` で全テスト、`--cov` で Python / Web カバレッジ）・抑制コメント/テストスキップを一括検証 | `python .claude/scripts/check/run_checks.py` |
+| `check/web_coverage.py` | Node.js 不要で Playwright (CDP) の HTML / CSS / JS カバレッジを集計・表示 | `python .claude/scripts/check/web_coverage.py` |
+| `check/capture_screenshots.py` | Playwright E2E 資産から新規・変更画面のみ差分撮像し `playground/screenshots/index.html` を生成（古い画像も自動整理） | `python .claude/scripts/check/capture_screenshots.py` |
+| `check/audit_ui_rules.py` | 画面コードでの生 UI 要素・インライン style・カラーリテラル直書きを検出 | `python .claude/scripts/check/audit_ui_rules.py src/screens` |
+
+## exe ビルド (`build/build_exe.py`)
+
+`pyproject.toml` の `[tool.pyinstaller]` 設定を読み取り、`.venv` 内の PyInstaller で `.exe` をビルドする（`pyinstaller` 未利用プロジェクトには影響しない）。
+
+```toml
+[dependency-groups]
+build = ["pyinstaller"]
+
+[tool.pyinstaller]
+entry = "src/main.py"
+onefile = false
+windowed = false
+add_data = ["assets;assets"]
+```
+
+```powershell
+python .claude/scripts/build/build_exe.py
+python .claude/scripts/build/build_exe.py --dry-run
+```
+
+## Git・リポジトリ保守 (`git/` / `repo/`)
+
+| スクリプト | 用途 | 実行例 |
+| --- | --- | --- |
+| `git/validate_commit_msg.py` | Conventional Commits（日本語）検証と `commit-msg` フック導入 | `python .claude/scripts/git/validate_commit_msg.py --install-hook` |
+| `repo/validate_customizations.py` | agents / skills / rules のフロントマター・`settings.json` のフック参照・参照パス切れ・テンプレート構造を検証 | `python .claude/scripts/repo/validate_customizations.py --run-tests` |
+
+## Claude Code フック (`hooks/`)
+
+`settings.json` の PreToolUse フック（matcher `Bash|PowerShell`）から `hooks/check_shell_command.py` を呼び出す。標準入力の JSON（`tool_input.command` / `tool_input.dangerouslyDisableSandbox`）を評価し、`hookSpecificOutput.permissionDecision`（`allow` / `deny` / `ask`）を返す。判断しない場合は無出力で終了し通常の権限確認に委ねる。
+
+- 常に拒否: `git commit -m ...`（`playground/commit_msg.txt` 経由 + `git commit -F playground/commit_msg.txt` のみ許可、規約違反メッセージは拒否）
+- サンドボックス外（`dangerouslyDisableSandbox`）のみ適用: 連結演算子・コマンド置換・変数展開・`cd` の拒否、固定コマンドの自動許可、`git status` / `git log` / `git diff` の拒否、`git push --force` の毎回確認
+
+## 単体テスト
+
+```powershell
+python -m unittest discover -s scripts -t . -p "*.py" -v
+```
