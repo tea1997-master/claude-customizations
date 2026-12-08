@@ -24,6 +24,18 @@ from scripts.docs.validate_structure import validate_file
 
 VALID_AGENT_MODEL_ALIASES = {"sonnet", "opus", "haiku", "fable", "inherit"}
 MAX_RULE_BYTES = 24_000
+# 公式 docs（sub-agents / skills）のフロントマター。未知のキーは Claude Code が無視するため誤記は無症状になる
+KNOWN_AGENT_KEYS = {
+    "name", "description", "tools", "disallowedTools", "model", "permissionMode", "maxTurns",
+    "autoCompactWindow", "skills", "mcpServers", "hooks", "memory", "background", "isolation",
+    "effort", "color", "initialPrompt", "omitClaudeMd", "experimental",
+}  # fmt: skip
+KNOWN_SKILL_KEYS = {
+    "name", "description", "when_to_use", "argument-hint", "disable-model-invocation",
+    "user-invocable", "allowed-tools", "context", "agent", "background", "paths", "hooks",
+    "model", "arguments", "disallowed-tools", "effort", "shell", "metadata", "license",
+    "compatibility",
+}  # fmt: skip
 FRONTMATTER_PATTERN = re.compile(r"\A---\r?\n(.*?)\r?\n---", re.DOTALL)
 KEY_PATTERN = re.compile(r"^([a-zA-Z0-9_-]+):\s*(.*)$")
 REF_PATH_PATTERN = re.compile(
@@ -80,6 +92,8 @@ def validate_repo_customizations(repo_root: Path) -> list[str]:
             for req in ("name", "description"):
                 if not fm.get(req):
                     errors.append(f"{skill_md}: フロントマター '{req}' が空または未定義です")
+            for key in sorted(set(fm) - KNOWN_SKILL_KEYS):
+                errors.append(f"{skill_md}: 未知のフロントマター '{key}' です（Claude Code は無視する）")
             if fm.get("name") and fm["name"] != skill_md.parent.name:
                 errors.append(
                     f"{skill_md}: name '{fm['name']}' と"
@@ -111,6 +125,8 @@ def validate_repo_customizations(repo_root: Path) -> list[str]:
                     f"{agent_md}: 無効な model '{model}' です"
                     f"（許可: {sorted(VALID_AGENT_MODEL_ALIASES)} またはモデル ID）"
                 )
+            for key in sorted(set(fm) - KNOWN_AGENT_KEYS):
+                errors.append(f"{agent_md}: 未知のフロントマター '{key}' です（Claude Code は無視する）")
             if "subagent" in fm:
                 errors.append(f"{agent_md}: Claude Code 非対応のフロントマター 'subagent' です")
             errors.extend(_check_referenced_paths(agent_md, content, repo_root))
@@ -362,7 +378,7 @@ class TestValidateCustomizations(unittest.TestCase):
                 encoding="utf-8",
             )
             errors = validate_repo_customizations(root)
-            self.assertEqual(len(errors), 3)
+            self.assertEqual(len(errors), 4)
 
     def test_requires_on_failure_block_for_pretooluse_hooks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
