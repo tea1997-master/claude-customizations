@@ -3,9 +3,8 @@
 カレントディレクトリに対して以下を冪等に実行する:
 1. .gitignore の作成または playground / Python / .venv / Ruff 関連エントリの追記
 2. playground/ ディレクトリの作成
-3. .claude/CLAUDE.md のアプリルートへのコピー（既存時は上書き）
-4. pyproject.toml の生成（既存時はスキップ）
-5. pyproject.toml に記載された依存パッケージを .venv へインストール
+3. pyproject.toml の生成（既存時はスキップ）
+4. pyproject.toml に記載された依存パッケージを .venv へインストール
 """
 
 from __future__ import annotations
@@ -26,7 +25,6 @@ if __package__ in (None, ""):
 from scripts.common.fs import ensure_dir
 from scripts.common.log import Logger
 from scripts.common.runner import CommandError
-from scripts.setup.claude_md_link import setup_claude_md_link
 from scripts.setup.gitignore import setup_gitignore
 from scripts.setup.pyproject import read_pyproject_dependencies, setup_pyproject
 from scripts.setup.venv import setup_venv
@@ -85,11 +83,6 @@ def run_setup(options: SetupOptions, *, logger: Logger | None = None) -> int:
         ensure_dir(options.target_dir, dry_run=options.dry_run)
         ensure_dir(options.target_dir / "playground", dry_run=options.dry_run)
         setup_gitignore(options.target_dir, dry_run=options.dry_run, logger=log)
-        setup_claude_md_link(
-            options.target_dir,
-            dry_run=options.dry_run,
-            logger=log,
-        )
         setup_pyproject(
             options.target_dir,
             force=options.force,
@@ -135,22 +128,18 @@ class TestSetupEnv(unittest.TestCase):
         _, run_tests_flag = parse_options(["--test"])
         self.assertTrue(run_tests_flag)
 
-    def test_run_setup_creates_files_links_claude_md_and_installs_ruff(self) -> None:
+    def test_run_setup_creates_files_and_installs_ruff(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "new-app"
             target.mkdir()
             opts = SetupOptions(target_dir=target, force=False, dry_run=False)
 
-            with (
-                patch.object(sys.modules[__name__], "setup_claude_md_link") as mock_claude_md,
-                patch.object(sys.modules[__name__], "setup_venv") as mock_venv,
-            ):
+            with patch.object(sys.modules[__name__], "setup_venv") as mock_venv:
                 code = run_setup(opts)
                 self.assertEqual(code, 0)
                 self.assertTrue((target / "playground").is_dir())
                 self.assertTrue((target / ".gitignore").exists())
                 self.assertTrue((target / "pyproject.toml").exists())
-                mock_claude_md.assert_called_once()
                 mock_venv.assert_called_once()
                 self.assertEqual(
                     mock_venv.call_args.kwargs["packages"],
@@ -168,10 +157,7 @@ class TestSetupEnv(unittest.TestCase):
             )
             opts = SetupOptions(target_dir=target, force=False, dry_run=False)
 
-            with (
-                patch.object(sys.modules[__name__], "setup_claude_md_link"),
-                patch.object(sys.modules[__name__], "setup_venv") as mock_venv,
-            ):
+            with patch.object(sys.modules[__name__], "setup_venv") as mock_venv:
                 code = run_setup(opts)
                 self.assertEqual(code, 0)
                 self.assertEqual(
@@ -183,13 +169,10 @@ class TestSetupEnv(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
             opts = SetupOptions(target_dir=target, force=False, dry_run=False)
-            with (
-                patch.object(sys.modules[__name__], "setup_claude_md_link"),
-                patch.object(
-                    sys.modules[__name__],
-                    "setup_venv",
-                    side_effect=OSError("disk full"),
-                ),
+            with patch.object(
+                sys.modules[__name__],
+                "setup_venv",
+                side_effect=OSError("disk full"),
             ):
                 code = run_setup(opts)
                 self.assertEqual(code, 1)
@@ -199,9 +182,8 @@ class TestSetupEnv(unittest.TestCase):
             target = Path(tmp)
             (target / "pyproject.toml").write_text("[broken", encoding="utf-8")
             opts = SetupOptions(target_dir=target, force=False, dry_run=False)
-            with patch.object(sys.modules[__name__], "setup_claude_md_link"):
-                code = run_setup(opts)
-                self.assertEqual(code, 1)
+            code = run_setup(opts)
+            self.assertEqual(code, 1)
 
 
 if __name__ == "__main__":

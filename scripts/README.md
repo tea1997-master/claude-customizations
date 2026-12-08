@@ -14,15 +14,18 @@ Python 標準ライブラリのみで動作する定型作業自動化・検証�
 - `hooks/` : Claude Code の PreToolUse フック（`settings.json` から呼び出し）
 - `repo/` : このリポジトリ（`.claude/`）自体の整合性検証
 
+## CLAUDE.md の読み込み
+
+共通の `CLAUDE.md` は `.claude/CLAUDE.md`（このリポジトリ直下）として Claude Code が自動で読み込む。アプリルートへコピーしない（コピーすると二重に読み込まれる）。アプリ固有の指示は、各アプリ既存のルート `CLAUDE.md`（`./CLAUDE.md`）に書き、共通分と併せて読み込まれる。
+
 ## 初期セットアップ・依存同期 (`setup/setup_env.py`)
 
 アプリケーションのルートで実行すると、以下を冪等に行う。
 
 1. `.gitignore` への `playground/` / Python / `.venv` / Ruff エントリ追記
 2. `playground/` ディレクトリの作成
-3. `.claude/CLAUDE.md` のアプリルートへのコピー（`CLAUDE.md`）
-4. `pyproject.toml` の生成（既存時はスキップ）
-5. `pyproject.toml` に記載された依存パッケージの `.venv` への導入
+3. `pyproject.toml` の生成（既存時はスキップ）
+4. `pyproject.toml` に記載された依存パッケージの `.venv` への導入
 
 ```powershell
 python .claude/scripts/setup/setup_env.py
