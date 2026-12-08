@@ -146,6 +146,9 @@ native Windows には Claude Code のサンドボックスが無い（macOS / Li
 | エージェント | `/agents`（v2.1.197 以前は一覧 UI、以降は案内のみ）、または Claude に利用可能なサブエージェントを尋ねる | `evaluator` `implementer` `planner` `spec-reviewer` が認識される |
 | ルール | `.py` を Read させた後 `/context all` | `python.md` / `coding_principles.md` が読み込まれ、無関係なルールは載らない |
 
+
+注記: `paths` 付きルールは、対象パターンに合致するファイルを Claude が Read したときに読み込まれる。新規ファイルの作成（Write）だけでは読み込まれない場合があるのは仕様であり、不具合ではない。
+
 ## 将来の検討事項
 
 - plugin 化（Claude Code のプラグインとして配布し、サブモジュール運用を置き換える）は未実装。
